@@ -4,7 +4,7 @@ function syncTheme() {
   const dark = root.dataset.theme === 'dark';
   themeToggle.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`);
   themeToggle.title = `Switch to ${dark ? 'light' : 'dark'} theme`;
-  document.querySelector('meta[name="theme-color"]').content = dark ? '#0d0e0f' : '#f8f8f7';
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#080808' : '#f8f8f7';
 }
 themeToggle.hidden = false;
 syncTheme();
@@ -21,9 +21,6 @@ const imageFrame = largeImage.closest('.lightbox-photo');
 const title = document.querySelector('#lightbox-title');
 const count = document.querySelector('#lightbox-count');
 const portrait = document.querySelector('.portrait-link');
-const mount = portrait.closest('.intro-portrait');
-const pointerTilt = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let activePhoto = null;
 let opener = null;
 let imageRequest = 0;
@@ -76,22 +73,6 @@ function loadPhoto(link, caption) {
   full.src = link.href;
 }
 
-function levelPortrait() {
-  portrait.style.removeProperty('--pitch');
-  portrait.style.removeProperty('--yaw');
-}
-mount.addEventListener('pointermove', event => {
-  if (!pointerTilt.matches || event.pointerType === 'touch') return;
-  const bounds = mount.getBoundingClientRect();
-  const x = (event.clientX - bounds.left) / bounds.width - .5;
-  const y = (event.clientY - bounds.top) / bounds.height - .5;
-  portrait.style.setProperty('--pitch', `${-4 * y}deg`);
-  portrait.style.setProperty('--yaw', `${5 * x}deg`);
-});
-mount.addEventListener('pointerleave', levelPortrait);
-mount.addEventListener('pointercancel', levelPortrait);
-pointerTilt.addEventListener('change', levelPortrait);
-
 function showGalleryPhoto(index) {
   activePhoto = (index + photos.length) % photos.length;
   const link = photos[activePhoto];
@@ -107,14 +88,6 @@ function showPortrait() {
   loadPhoto(portrait, 'Matt in the forest');
 }
 
-function changeViewer(update) {
-  if (activePhoto === null && !reducedMotion.matches && document.startViewTransition) {
-    document.startViewTransition(update);
-  } else {
-    update();
-  }
-}
-
 function openPhoto(event, index) {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || typeof lightbox.showModal !== 'function') return;
   event.preventDefault();
@@ -122,19 +95,12 @@ function openPhoto(event, index) {
   lightbox.toggleAttribute('data-portrait', index === null);
   if (index === null) showPortrait();
   else showGalleryPhoto(index);
-  changeViewer(() => lightbox.showModal());
+  lightbox.showModal();
 }
 portrait.addEventListener('click', event => openPhoto(event, null));
 photos.forEach((photo, index) => photo.addEventListener('click', event => openPhoto(event, index)));
 
-function closePhoto() { changeViewer(() => lightbox.close()); }
-document.querySelector('.lightbox-close').addEventListener('click', closePhoto);
-lightbox.addEventListener('cancel', event => {
-  if (activePhoto === null) {
-    event.preventDefault();
-    closePhoto();
-  }
-});
+document.querySelector('.lightbox-close').addEventListener('click', () => lightbox.close());
 document.querySelector('.photo-prev').addEventListener('click', () => showGalleryPhoto(activePhoto - 1));
 document.querySelector('.photo-next').addEventListener('click', () => showGalleryPhoto(activePhoto + 1));
 lightbox.addEventListener('keydown', event => {

@@ -23,7 +23,7 @@ export function redirectDocument(route, inDirectory) {
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0d0e0f">
+  <meta name="theme-color" content="#080808">
   <meta name="robots" content="noindex">
   <meta http-equiv="refresh" content="0;url=${destination}">
   <title>Matt Li — This page has moved</title>

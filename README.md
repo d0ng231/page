@@ -28,13 +28,13 @@ The Demo section links to MELD. GFT appears in Selected work.
 
 Photographs have English titles. Years come from the saved photograph or its reference series. Captions include a city, park, or region when supported by Photos, the original series, or visible place signage. The faint `© Matt Li` watermark is a website overlay on each thumbnail and enlarged view; it is not burned into the image file. Its color follows the photograph's border, independently of the site theme. Six images appear initially, with a native disclosure to reveal the whole gallery. All photographs are accessible without JavaScript. When adding images, preserve their aspect ratio, add descriptive alternative text, and include the watermark in the same image wrapper. The build publishes the referenced JPEGs and four explicitly listed legacy images.
 
-The forest portrait shows Matt from behind, beside the introduction on larger screens and above the name on phones. Its full composition and original colors carry through to its standalone enlarged view. Both views are unwatermarked. The responsive web copies omit private metadata.
+A small, thin frame holds the forest portrait of Matt seen from behind, beside the introduction on larger screens and above the name on phones. Its full composition and original colors carry through to its standalone enlarged view. Both views are unwatermarked. The responsive web copies omit private metadata.
 
 The latest CV's phone number and private Google Doc URL are not included in the public site. Update project links and paper statuses as needed. The archived theme retains historical sources and links but is not served.
 
 ## Accessibility
 
-All primary content is available without JavaScript. The site opens in dark mode and remembers a visitor's theme choice when local storage is available. The portrait links directly to its full-size JPEG. With JavaScript it opens in the photo viewer, which supports Escape and returns focus to the opening link. Arrow keys move between photographs in the gallery. Fine pointers can tilt the portrait frame. Browsers with View Transitions can expand the print from its position on the page. Reduced motion keeps the print level and opens it immediately.
+All primary content is available without JavaScript. The site opens in dark mode and remembers a visitor's theme choice when local storage is available. The portrait links directly to its full-size JPEG. With JavaScript it opens in the photo viewer, which supports Escape and returns focus to the opening link. Arrow keys move between photographs in the gallery.
 
 ## GitHub Pages
 
