@@ -72,8 +72,79 @@
   max-height: none;
 }
 .lightbox-photo[aria-busy="true"] > * { visibility: hidden; }
-.lightbox[data-portrait] :is(#lightbox-count, .lightbox-controls, .watermark) { display: none; }
+.lightbox[data-portrait] :is(#lightbox-count, .viewer-caption, .lightbox-controls, .watermark) { display: none; }
 .lightbox[data-portrait] .lightbox-bar { justify-content: flex-end; }
+
+/* Gallery captions sit above the photograph, leaving the resting portrait view untouched. */
+.lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-bar { gap: 18px; }
+.lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-close { flex-shrink: 0; }
+.viewer-caption {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px;
+  min-width: 0; margin-right: auto; line-height: 1.4;
+}
+.viewer-caption strong { font-size: 16px; font-weight: 550; letter-spacing: -.025em; }
+.viewer-caption small { font-size: 11px; color: var(--muted); }
+.lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-stage { padding: 16px 0; }
+.lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-photo {
+  width: min(100%, var(--photo-width), calc(100cqh * var(--photo-ratio, 1)));
+}
+.lightbox[data-gallery-nav]:not([data-portrait]) #lightbox-title {
+  position: absolute; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  width: 1px; height: 1px; padding: 0; margin: -1px;
+}
+.lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-controls {
+  position: absolute; z-index: 2; left: 50%; bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%); width: 160px; height: 46px;
+  display: grid; grid-template-columns: 46px 1fr 46px; align-items: center;
+  gap: 0; padding: 0; border: 0; border-radius: 23px;
+  isolation: isolate; color: #fafafa; background: #252628; box-shadow: 0 3px 10px #0005;
+}
+.dock-surface {
+  position: absolute; inset: 0; z-index: -1; overflow: hidden;
+  border-radius: inherit; pointer-events: none;
+}
+.dock-surface canvas { display: block; width: 100%; height: 100%; }
+.dock-surface::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: radial-gradient(ellipse 60px 5px at var(--glint, 26%) 0%, #fff8, transparent 92%),
+    linear-gradient(115deg, #101419a6, #16181aa6 48%, #1d2024a6);
+  box-shadow: inset 0 1px #ffffff92, inset 0 -1px #ffffff50,
+    inset 1px 0 1px #ffffff55, inset -1px 0 1px #ffffff30;
+}
+[data-gallery-nav] .lightbox-controls button {
+  display: grid; place-items: center; width: 46px; height: 46px; padding: 0;
+  color: #fff; border-radius: 50%; background: transparent;
+}
+[data-gallery-nav] .lightbox-controls button:focus-visible {
+  outline: 2px solid #fff; outline-offset: -4px; box-shadow: 0 0 0 2px #202124;
+}
+.dock-chevron {
+  display: block; width: 9px; height: 9px; border: solid currentColor;
+  border-width: 1.65px 1.65px 0 0; transform: rotate(45deg);
+}
+.photo-prev .dock-chevron { transform: rotate(-135deg); }
+.lightbox-controls #lightbox-count {
+  text-align: center; font-size: 10px; color: #fff; font-variant-numeric: tabular-nums;
+  line-height: 1.2; letter-spacing: .06em; white-space: nowrap;
+}
+@media (hover: hover) {
+  [data-gallery-nav] .lightbox-controls button:hover { background: #ffffff12; }
+}
+@media (max-width: 620px), (max-height: 500px) {
+  .lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-stage {
+    padding: 12px 0 max(55px, calc(39px + env(safe-area-inset-bottom, 0px)));
+  }
+  .viewer-caption { flex-direction: column; }
+  .viewer-caption strong { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .dock-surface { background: #272829; border: 1px solid #888; }
+  .dock-surface canvas, .dock-surface::after { display: none; }
+}
+@media (forced-colors: active) {
+  .lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-controls { background: Canvas; border: 1px solid ButtonText; }
+  [data-gallery-nav] .lightbox-controls button, .lightbox-controls #lightbox-count { color: ButtonText; }
+}
 @media (max-width: 640px) {
   .intro { padding-top: 28px; }
   .intro-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }

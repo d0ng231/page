@@ -36,6 +36,8 @@ The latest CV's phone number and private Google Doc URL are not included in the 
 
 All primary content is available without JavaScript. The site opens in dark mode and remembers a visitor's theme choice when local storage is available. The portrait links directly to its full-size JPEG. With JavaScript it opens in the photo viewer, which supports Escape and returns focus to the opening link. Arrow keys move between photographs in the gallery.
 
+The enlarged gallery groups Previous, the photo count, and Next in one glass control. On small screens it sits below the image. The lens draws only while the gallery is open and something changes. Reduced motion, reduced transparency, and high contrast use a solid control.
+
 ## GitHub Pages
 
 Repository: https://github.com/d0ng231/page

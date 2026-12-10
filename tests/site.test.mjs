@@ -26,6 +26,18 @@ await test('The gallery starts with six photos and discloses the rest without sc
   }
 });
 
+await test('The gallery viewer groups the two navigation buttons around the photo count', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const [dialog] = html.match(/<dialog\b[^>]*>[\s\S]*?<\/dialog>/);
+  assert.match(dialog, /aria-labelledby="lightbox-title"/);
+  assert.match(dialog, /<figcaption id="lightbox-title" aria-live="polite">/);
+  const [, controls] = dialog.match(/<div class="lightbox-controls" role="group" aria-label="Photograph navigation">([\s\S]*?)<\/div>/);
+  assert.deepEqual([...controls.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(m => m[1]),
+    ['Previous photograph', 'Next photograph']);
+  assert.match(controls, /class="photo-prev"[\s\S]*id="lightbox-count"[\s\S]*class="photo-next"/);
+  assert.match(controls, /class="dock-surface" aria-hidden="true"/);
+});
+
 await test('Production site is complete, subpath-safe, and contains no private source', async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'matt-page-'));
   const output = join(temporary, 'dist');
@@ -35,7 +47,7 @@ await test('Production site is complete, subpath-safe, and contains no private s
   for (const match of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
     const reference = match[1];
     if (/^(https?:|mailto:)/.test(reference)) continue;
-    await access(join(output, reference));
+    await access(join(output, reference.split('?')[0]));
   }
   for (const [, set] of html.matchAll(/srcset="([^"]+)"/g)) {
     for (const candidate of set.split(',')) await access(join(output, candidate.trim().split(/\s+/)[0]));

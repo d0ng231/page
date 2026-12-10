@@ -21,8 +21,8 @@
   <link rel="canonical" href="https://d0ng231.github.io/page/">
   <link rel="icon" type="image/svg+xml" href="assets/design/favicon.svg">
   <script src="theme.js"></script>
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=20261210">
+  <script src="app.js?v=20261210" defer></script>
   <title>Matt Li — Research & Selected Work</title>
 </head>
 <body>
@@ -814,6 +814,23 @@
     </main>
     <footer><a href="mailto:cl2733@cornell.edu">Let’s connect <span aria-hidden="true">↗</span></a><span class="mono">© <span id="year">2026</span> MATT LI</span><a class="back-top mono" href="#home">BACK TO TOP ↑</a></footer>
   </div>
-  <dialog class="lightbox" aria-labelledby="lightbox-title"><div class="lightbox-bar"><span class="mono" id="lightbox-count"></span><button type="button" class="lightbox-close" aria-label="Close photograph">Close <span aria-hidden="true">×</span></button></div><div class="lightbox-stage"><figure><div class="lightbox-photo"><img id="lightbox-image" alt=""><span class="watermark" aria-hidden="true">© Matt Li</span></div><figcaption id="lightbox-title" aria-live="polite"></figcaption></figure></div><div class="lightbox-controls"><button type="button" class="photo-prev" aria-label="Previous photograph">← Previous</button><button type="button" class="photo-next" aria-label="Next photograph">Next →</button></div></dialog>
+  <dialog class="lightbox" aria-labelledby="lightbox-title" data-gallery-nav>
+    <div class="lightbox-bar">
+      <div class="viewer-caption" aria-hidden="true"><strong></strong><small></small></div>
+      <button type="button" class="lightbox-close" aria-label="Close photograph">Close <span aria-hidden="true">×</span></button>
+    </div>
+    <div class="lightbox-stage">
+      <figure>
+        <div class="lightbox-photo"><img id="lightbox-image" alt=""><span class="watermark" aria-hidden="true">© Matt Li</span></div>
+        <figcaption id="lightbox-title" aria-live="polite"></figcaption>
+      </figure>
+    </div>
+    <div class="lightbox-controls" role="group" aria-label="Photograph navigation">
+      <span class="dock-surface" aria-hidden="true"></span>
+      <button type="button" class="photo-prev" aria-label="Previous photograph"><span class="dock-chevron" aria-hidden="true"></span></button>
+      <span class="mono" id="lightbox-count"></span>
+      <button type="button" class="photo-next" aria-label="Next photograph"><span class="dock-chevron" aria-hidden="true"></span></button>
+    </div>
+  </dialog>
 </body>
 </html>
