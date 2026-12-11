@@ -24,6 +24,11 @@ await test('The gallery starts with six photos and discloses the rest without sc
     const sources = candidates.split(',').map(candidate => candidate.trim().split(/\s+/)[0]);
     assert.ok(!sources.includes(original), 'Opening the viewer should request the full photograph');
   }
+  // Decorative text inside an image link can obscure its accessible name.
+  const credits = section.match(/<span class="watermark" aria-hidden="true"><\/span>/g);
+  assert.equal(credits.length, links.length);
+  const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.watermark::before\s*{[^}]*content:\s*"© Matt Li"/);
 });
 
 await test('The gallery viewer groups the two navigation buttons around the photo count', async () => {

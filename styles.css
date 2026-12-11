@@ -16,6 +16,7 @@
 @media(max-width:359px){.page-shell{padding:0 16px}.site-header{gap:11px}.site-header nav{gap:12px}.gallery{columns:1}}
 .work-meta > :is(.links, .work-note):only-child { margin-inline-start: auto; }
 .watermark{opacity:.34;text-shadow:0 1px 2px #0004}
+.watermark::before { content: "© Matt Li"; }
 [data-watermark="light"]>.watermark{color:#20201f;opacity:.32;text-shadow:none}
 .gallery-summary{display:inline-flex;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:11px;text-align:left}
 .gallery-more:not([open]) > .gallery,
@@ -56,6 +57,7 @@
 .intro-portrait img { display: block; width: 100%; height: auto; }
 .intro + .section { margin-top: clamp(40px, 4.5vw, 64px); }
 
+html:has(.lightbox[open]) { overflow: hidden; }
 .lightbox-stage { container-type: size; }
 .lightbox-stage figure { width: 100%; }
 .lightbox-stage figcaption { width: 100%; text-align: center; }
@@ -87,6 +89,14 @@
 .lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-stage { padding: 16px 0; }
 .lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-photo {
   width: min(100%, var(--photo-width), calc(100cqh * var(--photo-ratio, 1)));
+  container-type: inline-size;
+  touch-action: pan-y pinch-zoom;
+}
+/* Leave space for the lens when a short window makes a portrait unusually narrow. */
+@media (min-width: 621px) and (min-height: 501px) {
+  @container (max-width: 350px) {
+    .lightbox:not([data-portrait]) .lightbox-photo .watermark { bottom: 40px; }
+  }
 }
 .lightbox[data-gallery-nav]:not([data-portrait]) #lightbox-title {
   position: absolute; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -97,19 +107,18 @@
   transform: translateX(-50%); width: 160px; height: 46px;
   display: grid; grid-template-columns: 46px 1fr 46px; align-items: center;
   gap: 0; padding: 0; border: 0; border-radius: 23px;
-  isolation: isolate; color: #fafafa; background: #252628; box-shadow: 0 3px 10px #0005;
+  isolation: isolate; color: #fafafa;
 }
 .dock-surface {
   position: absolute; inset: 0; z-index: -1; overflow: hidden;
   border-radius: inherit; pointer-events: none;
+  background: #252628; box-shadow: 0 3px 10px #0005;
 }
-.dock-surface canvas { display: block; width: 100%; height: 100%; }
-.dock-surface::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
-  background: radial-gradient(ellipse 60px 5px at var(--glint, 26%) 0%, #fff8, transparent 92%),
-    linear-gradient(115deg, #101419a6, #16181aa6 48%, #1d2024a6);
-  box-shadow: inset 0 1px #ffffff92, inset 0 -1px #ffffff50,
-    inset 1px 0 1px #ffffff55, inset -1px 0 1px #ffffff30;
+.dock-surface:not(.is-live) { border: 1px solid #777; }
+.dock-surface.is-live { overflow: visible; background: transparent; box-shadow: none; }
+.dock-surface canvas {
+  position: absolute; inset: calc(-1 * var(--bleed));
+  width: calc(100% + 2 * var(--bleed)); height: calc(100% + 2 * var(--bleed));
 }
 [data-gallery-nav] .lightbox-controls button {
   display: grid; place-items: center; width: 46px; height: 46px; padding: 0;
@@ -127,9 +136,6 @@
   text-align: center; font-size: 10px; color: #fff; font-variant-numeric: tabular-nums;
   line-height: 1.2; letter-spacing: .06em; white-space: nowrap;
 }
-@media (hover: hover) {
-  [data-gallery-nav] .lightbox-controls button:hover { background: #ffffff12; }
-}
 @media (max-width: 620px), (max-height: 500px) {
   .lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-stage {
     padding: 12px 0 max(55px, calc(39px + env(safe-area-inset-bottom, 0px)));
@@ -138,8 +144,9 @@
   .viewer-caption strong { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  .dock-surface { background: #272829; border: 1px solid #888; }
-  .dock-surface canvas, .dock-surface::after { display: none; }
+  .lightbox-controls .dock-surface { background: #272829; border: 1px solid #888; }
+  .dock-surface canvas { display: none; }
+  [data-gallery-nav] .lightbox-controls button:is(:hover, :active) { background: #ffffff25; }
 }
 @media (forced-colors: active) {
   .lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-controls { background: Canvas; border: 1px solid ButtonText; }
@@ -236,5 +243,9 @@
   .links a { gap: 3px; }
   .work-meta { align-items: center; }
   .more-background > summary { min-height: 32px; }
-  .lightbox-controls button { min-height: 36px; }
+  .theme-toggle, footer a:first-child { position: relative; }
+  .theme-toggle::before, footer a:first-child::before {
+    content: ""; position: absolute; width: max(100%, 44px); height: 44px;
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+  }
 }

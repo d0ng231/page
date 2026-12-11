@@ -36,7 +36,7 @@ The latest CV's phone number and private Google Doc URL are not included in the 
 
 All primary content is available without JavaScript. The site opens in dark mode and remembers a visitor's theme choice when local storage is available. The portrait links directly to its full-size JPEG. With JavaScript it opens in the photo viewer, which supports Escape and returns focus to the opening link. Arrow keys move between photographs in the gallery.
 
-The enlarged gallery groups Previous, the photo count, and Next in one glass control. On small screens it sits below the image. The lens draws only while the gallery is open and something changes. Reduced motion, reduced transparency, and high contrast use a solid control.
+The enlarged gallery groups Previous, the photo count, and Next in one glass control. Use the buttons, the left and right arrow keys, or a horizontal swipe on a photograph. On small screens the control sits below the image. Its glass follows pointer and touch input, then settles after a page turn. The effect stops drawing at rest. Reduced motion, reduced transparency, and high contrast use a solid control.
 
 ## GitHub Pages
 
