@@ -29,6 +29,8 @@ let imageRequest = 0;
 let fullImage;
 let glass;
 let swipe;
+let settlePhoto;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function cancelFullImage() {
   if (!fullImage) return;
@@ -43,7 +45,7 @@ new ResizeObserver(() => {
   }
 }).observe(title);
 
-function loadPhoto(link, name, metadata = '') {
+function loadPhoto(link, name, metadata = '', direction = 0) {
   cancelFullImage();
   const request = ++imageRequest;
   const thumbnail = link.querySelector('img');
@@ -81,6 +83,9 @@ function loadPhoto(link, name, metadata = '') {
     if (request !== imageRequest) return;
     imageFrame.setAttribute('aria-busy', 'false');
     setCaption();
+    // Start on the first visible preview, never replay on the full-size swap.
+    if (direction && lightbox.open && !swipe?.dragging) animatePhoto(direction * 9, .91);
+    direction = 0;
   };
   largeImage.onerror = () => {
     if (fullFailed) imageUnavailable();
@@ -89,6 +94,16 @@ function loadPhoto(link, name, metadata = '') {
     if (request !== imageRequest) return;
     fullImage = null;
     largeImage.src = full.src;
+    if (activePhoto !== null && lightbox.open && !navigator.connection?.saveData) {
+      // Only warm adjacent thumbnails after the current full image has arrived.
+      for (const step of [-1, 1]) {
+        const neighbor = photos[(activePhoto + step + photos.length) % photos.length].querySelector('img');
+        if (!neighbor.complete && neighbor.loading === 'lazy') {
+          neighbor.fetchPriority = 'low';
+          neighbor.loading = 'eager';
+        }
+      }
+    }
   };
   full.onerror = () => {
     if (request !== imageRequest) return;
@@ -100,12 +115,12 @@ function loadPhoto(link, name, metadata = '') {
   full.src = link.href;
 }
 
-function showGalleryPhoto(index) {
+function showGalleryPhoto(index, direction) {
   activePhoto = (index + photos.length) % photos.length;
   const link = photos[activePhoto];
   imageFrame.dataset.watermark = link.dataset.watermark;
   const [name, ...details] = [...link.closest('figure').querySelectorAll('figcaption span')].map(span => span.textContent);
-  loadPhoto(link, name, details.join(' · '));
+  loadPhoto(link, name, details.join(' · '), direction);
   count.textContent = `${String(activePhoto + 1).padStart(2, '0')} / ${String(photos.length).padStart(2, '0')}`;
 }
 
@@ -121,7 +136,7 @@ function openPhoto(event, index) {
   // A previous dialog's close event can still be queued during a quick reopen.
   glass?.dispose();
   glass = null;
-  swipe = null;
+  resetSwipe();
   opener = event.currentTarget;
   lightbox.toggleAttribute('data-portrait', index === null);
   if (index === null) showPortrait();
@@ -135,7 +150,8 @@ photos.forEach((photo, index) => photo.addEventListener('click', event => openPh
 document.querySelector('.lightbox-close').addEventListener('click', () => lightbox.close());
 function turnPhoto(direction) {
   if (activePhoto === null || !lightbox.open) return;
-  showGalleryPhoto(activePhoto + direction);
+  resetSwipe();
+  showGalleryPhoto(activePhoto + direction, direction);
   glass?.pulse(direction);
 }
 document.querySelector('.photo-prev').addEventListener('click', () => turnPhoto(-1));
@@ -149,25 +165,68 @@ lightbox.addEventListener('keydown', event => {
 });
 
 // A deliberate single-finger swipe turns one photo. Leave pinch zoom and screen edges to the OS.
-lightbox.addEventListener('pointerdown', event => {
+function animatePhoto(offset, opacity = 1) {
+  if (reduceMotion.matches || !imageFrame.animate) return;
+  settlePhoto = imageFrame.animate([
+    { transform: `translateX(${offset}px)`, opacity },
+    { transform: 'translateX(0)', opacity: 1 },
+  ], { duration: 280, easing: 'cubic-bezier(.19,.85,.25,1)' });
+}
+function resetSwipe() {
+  settlePhoto?.cancel();
+  settlePhoto = null;
+  if (swipe?.dragging) {
+    imageFrame.style.removeProperty('transform');
+    glass?.pull(0);
+  }
   swipe = null;
+}
+reduceMotion.addEventListener('change', resetSwipe);
+lightbox.addEventListener('pointerdown', event => {
+  if (swipe) releaseSwipe();
   if (activePhoto === null || event.pointerType !== 'touch' || !event.isPrimary ||
       !imageFrame.contains(event.target) || event.clientX < 24 || event.clientX > innerWidth - 24 ||
       window.visualViewport?.scale > 1) return;
-  swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, start: 0, offset: 0 };
 });
-lightbox.addEventListener('pointercancel', () => { swipe = null; });
+lightbox.addEventListener('pointermove', event => {
+  if (swipe?.id !== event.pointerId || reduceMotion.matches) return;
+  const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
+  if (!swipe.dragging) {
+    if (Math.abs(dx) < Math.max(8, Math.abs(dy) * 1.6)) return;
+    // A tap must not cut off a transition. A new drag takes over from its current position.
+    if (settlePhoto?.playState === 'running') {
+      const transform = getComputedStyle(imageFrame).transform;
+      if (transform !== 'none') swipe.start = new DOMMatrixReadOnly(transform).m41;
+      settlePhoto.cancel();
+      settlePhoto = null;
+    }
+    swipe.dragging = true;
+  }
+  const progress = Math.tanh((dx + swipe.start * 4) / 88);
+  swipe.offset = progress * 22;
+  imageFrame.style.transform = `translateX(${swipe.offset}px)`;
+  glass?.pull(-progress);
+});
+function releaseSwipe() {
+  if (!swipe?.dragging) { swipe = null; return; }
+  const offset = swipe.offset;
+  resetSwipe();
+  if (offset) animatePhoto(offset);
+}
+lightbox.addEventListener('pointercancel', releaseSwipe);
+window.addEventListener('blur', releaseSwipe);
 lightbox.addEventListener('pointerup', event => {
   if (swipe?.id !== event.pointerId) return;
   const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
-  swipe = null;
   if (Math.abs(dx) > Math.max(46, Math.abs(dy) * 1.6)) turnPhoto(dx < 0 ? 1 : -1);
+  else releaseSwipe();
 });
 lightbox.addEventListener('close', () => {
   if (lightbox.open) return;
   glass?.dispose();
   glass = null;
-  swipe = null;
+  resetSwipe();
   cancelFullImage();
   imageRequest++;
   opener?.focus({ preventScroll: true });
@@ -177,29 +236,111 @@ lightbox.addEventListener('close', () => {
 function mountGalleryGlass() {
   const dock = lightbox.querySelector('.lightbox-controls');
   const surface = dock.querySelector('.dock-surface');
-  const stage = lightbox.querySelector('.lightbox-stage');
   const solid = matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
+  const compact = matchMedia('(max-width: 620px), (max-height: 500px)');
+  let renderer;
+  function sync() {
+    renderer?.dispose();
+    renderer = solid.matches ? null : compact.matches ? compactGlass(dock, surface) : photoGlass(dock, surface);
+  }
+  solid.addEventListener('change', sync);
+  compact.addEventListener('change', sync);
+  sync();
+  return {
+    pulse: step => renderer?.pulse(step),
+    pull: amount => renderer?.pull(amount),
+    dispose() {
+      solid.removeEventListener('change', sync);
+      compact.removeEventListener('change', sync);
+      renderer?.dispose();
+    },
+  };
+}
+
+// Below the photograph there is nothing to refract. Composite two highlights
+// and the curved surface independently of the stationary arrows and text.
+function compactGlass(dock, surface) {
+  const events = new AbortController();
+  const { signal } = events;
+  const glow = document.createElement('span');
+  surface.classList.add('is-compact');
+  surface.append(glow);
+  let wave, bounce;
+  function stopPulse() {
+    wave?.cancel();
+    bounce?.cancel();
+    surface.classList.remove('is-pulsing');
+  }
+  function pull(amount) {
+    if (amount) stopPulse();
+    surface.style.transform = amount ? `translateX(${amount * 2}px) scale(1.025, 1.1)` : '';
+    glow.style.transform = `translateX(${amount * 57}px)`;
+    glow.style.opacity = amount ? '1' : '0';
+  }
+  function point(event) {
+    const box = dock.getBoundingClientRect();
+    pull(Math.max(-1, Math.min(1, (event.clientX - box.left) / box.width * 2 - 1)));
+  }
+  dock.addEventListener('pointerdown', point, { signal });
+  dock.addEventListener('pointermove', point, { signal });
+  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) {
+    dock.addEventListener(type, () => pull(0), { signal });
+  }
+  window.addEventListener('blur', () => pull(0), { signal });
+  return {
+    pull,
+    pulse(step) {
+      if (!surface.animate) return;
+      const start = getComputedStyle(surface).transform;
+      stopPulse();
+      // Do not let a CSS release transition compete with the new animation.
+      surface.classList.add('is-pulsing');
+      const timing = { duration: 510, easing: 'cubic-bezier(.2,.65,.28,1)' };
+      wave = glow.animate([
+        { transform: `translateX(${-step * 77}px)`, opacity: 0 },
+        { opacity: 1, offset: .42 },
+        { transform: `translateX(${step * 77}px)`, opacity: 0 },
+      ], timing);
+      bounce = surface.animate([
+        { transform: start },
+        { transform: 'scale(1.022,1.10)', offset: .35 },
+        { transform: 'scale(.998,.986)', offset: .8 },
+        { transform: 'none' },
+      ], timing);
+      bounce.onfinish = () => surface.classList.remove('is-pulsing');
+    },
+    dispose() {
+      events.abort();
+      stopPulse();
+      glow.remove();
+      surface.style.removeProperty('transform');
+      surface.classList.remove('is-compact');
+    },
+  };
+}
+
+function photoGlass(dock, surface) {
+  const stage = lightbox.querySelector('.lightbox-stage');
   const events = new AbortController();
   const { signal } = events;
   const margin = 12;
   let canvas, patch, lens, scene, backdrop, frame = 0, dirty = true;
   let target = .26, position = target, pressure = 0, velocity = 0;
-  let hovering = false, pressed = false, focused = false;
+  let hovering = false, pressed = false, focused = false, pull = 0;
   let lastTime = 0, started = performance.now(), direction = 1;
 
   function queue() {
-    if (!frame && !solid.matches && lightbox.open && !signal.aborted) frame = requestAnimationFrame(draw);
+    if (!frame && lightbox.open && !signal.aborted) frame = requestAnimationFrame(draw);
   }
   function refresh() { dirty = true; queue(); }
   function pulse(step) {
-    if (solid.matches) return;
     direction = step;
     started = performance.now();
     refresh();
   }
   function draw(now) {
     frame = 0;
-    if (solid.matches || !lightbox.open || activePhoto === null) return;
+    if (!lightbox.open || activePhoto === null) return;
     if (!canvas) {
       canvas = document.createElement('canvas');
       lens = canvas.getContext('2d');
@@ -218,9 +359,9 @@ function mountGalleryGlass() {
       canvas.height = h;
       dirty = true;
     }
-    if (dirty) {
+    if (dirty || pull || settlePhoto?.playState === 'running') {
       const rect = largeImage.getBoundingClientRect();
-      // Below the image on phones, a flat backdrop needs no texture or refraction passes.
+      // The photo may be narrower than the controls.
       backdrop = getComputedStyle(lightbox).backgroundColor;
       if (largeImage.complete && largeImage.naturalWidth && rect.width && rect.height &&
           rect.bottom > b.top && imageFrame.getAttribute('aria-busy') !== 'true') {
@@ -239,13 +380,13 @@ function mountGalleryGlass() {
           backdrop = patch;
         }
       }
-      dirty = false;
+      dirty = !!pull || settlePhoto?.playState === 'running';
     }
 
     // A damped spring makes a held press swell locally and relax when released.
     const dt = Math.min(32, Math.max(0, now - lastTime));
     lastTime = now;
-    const goal = pressed ? 1.55 : hovering || focused ? .85 : 0;
+    const goal = pressed ? 1.55 : pull ? Math.abs(pull) * 1.3 : hovering || focused ? .85 : 0;
     position += (target - position) * (1 - Math.exp(-dt / 58));
     for (let left = dt; left > 0; left -= 8) {
       const seconds = Math.min(left, 8) / 1000;
@@ -260,7 +401,7 @@ function mountGalleryGlass() {
     lens.setTransform(scale, 0, 0, scale, margin * scale, margin * scale);
     lens.clearRect(-margin, -margin, w / scale, h / scale);
     paintLens(lens, backdrop, b.width, b.height, margin, position, pressure, travel, wave);
-    if (moving || t < 1) queue();
+    if (moving || t < 1 || settlePhoto?.playState === 'running') queue();
   }
 
   function point(event) {
@@ -294,15 +435,17 @@ function mountGalleryGlass() {
   largeImage.addEventListener('load', refresh, { signal });
   stage.addEventListener('animationend', refresh, { signal });
   window.addEventListener('resize', refresh, { signal });
-  solid.addEventListener('change', () => {
-    started = -Infinity;
-    pressure = velocity = 0;
-    reset();
-    refresh();
-  }, { signal });
   refresh();
   return {
     pulse,
+    pull(amount) {
+      pull = amount;
+      if (amount) {
+        target = .5 + .39 * amount;
+        started = -Infinity;
+        queue();
+      } else relax();
+    },
     dispose() {
       events.abort();
       geometry.disconnect();

@@ -105,7 +105,7 @@ await test('Production site is complete, subpath-safe, and contains no private s
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const path of ['/', '/page/', '/page/styles.css', '/page/theme.js', '/page/app.js', '/page/assets/photos/chongqing.jpg', '/page/assets/design/social-card.png', '/page/photos/', '/page/about/', '/page/research.html']) {
+  for (const path of ['/', '/page/', '/page/styles.css', '/page/theme.js', '/page/app.js', '/page/motion.js', '/page/assets/photos/chongqing.jpg', '/page/assets/design/social-card.png', '/page/photos/', '/page/about/', '/page/research.html']) {
     const response = await fetch(base + path);
     assert.equal(response.status, 200, `Expected public resource ${path}`);
   }
@@ -116,7 +116,9 @@ await test('Production site is complete, subpath-safe, and contains no private s
   }
   assert.equal((await fetch(base + '/%E0%A4%A')).status, 400);
   assert.match((await fetch(base + '/page/styles.css')).headers.get('content-type'), /text\/css/);
-  assert.match((await fetch(base + '/page/app.js')).headers.get('content-type'), /javascript/);
+  for (const script of ['theme.js', 'app.js', 'motion.js']) {
+    assert.match((await fetch(base + '/page/' + script)).headers.get('content-type'), /javascript/);
+  }
   assert.match((await fetch(base + '/page/assets/design/manrope-latin.woff2')).headers.get('content-type'), /font\/woff2/);
   assert.equal((await fetch(base + '/page/', { method: 'POST' })).status, 405);
 });
