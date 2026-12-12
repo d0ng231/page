@@ -1,160 +1,229 @@
-// One moving reflection per row of links. The links themselves never move.
+// Only the surface moves. Text, focus rings and real link targets stay still.
 (() => {
   const plain = matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
-  const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+  const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
+
+  // Exact solution for an underdamped spring. Keep speed when the goal changes.
+  function spring() {
+    let value = 0, speed = 0;
+    return {
+      set(x) { value = x; speed = 0; },
+      step(goal, dt, drag, frequency) {
+        const x = value - goal, decay = Math.exp(-drag * dt);
+        const sin = Math.sin(frequency * dt) / frequency, cos = Math.cos(frequency * dt);
+        value = goal + decay * (x * cos + (speed + drag * x) * sin);
+        speed = decay * (speed * cos - (speed * drag + (frequency ** 2 + drag ** 2) * x) * sin);
+        if (Math.abs(value - goal) < .001 && Math.abs(speed) < .03) this.set(goal);
+        return value;
+      },
+    };
+  }
 
   function connectRow(row) {
-    const primary = row.matches('nav');
+    const nav = row.matches('nav');
+    const links = [...row.querySelectorAll('a')];
+    if (!links.length) return;
     const lens = document.createElement('span');
     lens.className = 'link-lens';
     lens.setAttribute('aria-hidden', 'true');
-    let hovered, focused, pressed, active, frame, previous = 0, holdUntil = 0;
-    let center = 0, velocity = 0, width = 0, depth = 0, speed = 0, light = .32;
-    let goalX, goalWidth, goalLight = .32;
+    const center = spring(), depth = spring(), strain = spring();
+    let items, active, focused, press, sample, frame, last = 0, tapUntil = 0, dragged = false;
+    let position = 0;
 
-    function queue() {
-      if (!frame && !plain.matches) frame = requestAnimationFrame(paint);
+    function measure() {
+      const host = row.getBoundingClientRect();
+      items = links.map(link => {
+        const b = link.getBoundingClientRect();
+        return { link, x: b.left - host.left + b.width / 2, y: b.top - host.top + b.height / 2,
+          width: b.width, box: b };
+      });
     }
-    function clear() {
+    function reset() {
       cancelAnimationFrame(frame);
-      frame = previous = holdUntil = depth = speed = velocity = 0;
-      goalLight = light = .32;
-      hovered = focused = pressed = active = null;
+      active?.link.classList.remove('is-lit');
+      frame = last = tapUntil = 0;
+      active = focused = press = sample = items = null;
+      depth.set(0); strain.set(0);
       lens.remove();
       row.classList.remove('has-lens');
     }
-    function measure() {
-      if (!active) return;
-      const box = active.getBoundingClientRect();
-      const host = row.getBoundingClientRect();
-      goalX = box.left - host.left + box.width / 2;
-      goalWidth = box.width + (primary ? 6 : 16);
-      lens.style.top = (box.top - host.top + box.height / 2) + 'px';
+    function queue() {
+      if (!frame) frame = requestAnimationFrame(draw);
     }
-    function select() {
-      if (plain.matches) return;
-      const next = pressed || hovered || focused;
-      if (next === active) { if (next) queue(); return; }
-      active = next;
-      if (active) {
-        measure();
-        if (!lens.isConnected) {
-          center = goalX;
-          width = goalWidth;
-          row.append(lens);
-          row.classList.add('has-lens');
-          // Paint the first hint in the input event, then hand off to the spring.
-          const now = performance.now();
-          previous = now - 24;
-          paint(now);
-          return;
-        }
-      }
-      queue();
-    }
-    function paint(now) {
+    function draw(time) {
       frame = 0;
-      const dt = Math.min(32, Math.max(0, now - previous));
-      previous = now;
-      // A short tap can finish before the first rendered frame.
-      const held = now < holdUntil;
-      const goalDepth = pressed ? 1.28 : active || held ? 1 : 0;
-      // Integrate in small steps so a fast reversal retains the lens's momentum.
-      for (let left = dt; left > 0; left -= 8) {
-        const t = Math.min(left, 8) / 1000;
-        velocity += (680 * (goalX - center) - 39 * velocity) * t;
-        center += velocity * t;
-        speed += (720 * (goalDepth - depth) - 37 * speed) * t;
-        depth += speed * t;
-      }
-      width += (goalWidth - width) * (1 - Math.exp(-dt / 58));
-      light += (goalLight - light) * (1 - Math.exp(-dt / 72));
-      const moving = held || Math.abs(goalX - center) > .05 || Math.abs(velocity) > .7 ||
-        Math.abs(goalDepth - depth) > .002 || Math.abs(speed) > .04 ||
-        Math.abs(goalWidth - width) > .05 || Math.abs(goalLight - light) > .002;
-      if (!moving && !active) { clear(); return; }
-      if (!moving) {
-        center = goalX; width = goalWidth; light = goalLight; depth = goalDepth;
-        velocity = speed = 0;
-      }
-      const flow = clamp(velocity / 800, -1, 1);
-      const stretch = Math.abs(flow);
-      const length = width * (.76 + .24 * depth) + 12 * stretch;
-      const thickness = (primary ? 33 : 28) * (.7 + .3 * depth - .12 * stretch);
-      lens.style.opacity = clamp(depth, 0, 1);
-      lens.style.width = length + 'px';
-      lens.style.height = thickness + 'px';
-      lens.style.transform = 'translate3d(' + (center - length / 2) + 'px,-50%,0)';
-      lens.style.setProperty('--shine', clamp(light + .22 * flow, .06, .94) * 100 + '%');
-      if (moving) queue();
+      render(Math.max(time, last));
     }
-    function point(event) {
-      if (plain.matches || (!pressed && event.pointerType === 'touch')) return;
-      const link = event.target.closest('a');
-      if (!link) {
-        if (hovered) {
-          // Bridge a narrow gap between two links, then fade if the pointer stops.
-          holdUntil = Math.max(holdUntil, performance.now() + 65);
-          hovered = null;
-          select();
+    function render(now) {
+      const dt = Math.min(.064, (now - last) / 1000);
+      last = now;
+      const held = now < tapUntil;
+      const target = press ? 1.21 : active || held ? 1 : 0;
+      const lift = depth.step(target, dt, 26, 22);
+      if (!target && lift < .012) { reset(); return; }
+
+      // The cursor owns the contact point. Only the rim trails the motion.
+      const age = sample ? now - sample.time : Infinity;
+      const direct = sample && (press || age < 48);
+      const goal = active ? active.x + (sample ? 4 * Math.tanh((sample.raw - active.x) / 14) : 0) : position;
+      if (direct) center.set(sample.x + sample.bias);
+      const x = position = center.step(goal, direct ? 0 : dt, 36, 20);
+      const flow = sample ? sample.flow * Math.exp(-age / 44) : 0;
+      const shear = strain.step(flow, dt, 29, 24);
+      const stretch = .175 * Math.abs(shear);
+      const zoom = .8 + .2 * lift;
+      const sx = zoom * (1 + stretch);
+      const sy = (.74 + .26 * lift) / (1 + .85 * stretch);
+      const offsetY = sample ? sample.dy * (press ? .18 : .09) : 0;
+      const light = sample ? .5 + (sample.raw - x) / (sample.width * sx) : .32;
+      lens.style.opacity = clamp(lift, 0, 1);
+      lens.style.transform = `translate3d(${x}px,${offsetY}px,0) translate(-50%, -50%) scale(${sx},${sy})`;
+      lens.style.setProperty('--shine', clamp(light + .16 * shear, .08, .92) * 100 + '%');
+      lens.style.setProperty('--glance', (sample?.dy ?? 0) * .7 + '%');
+      if (held || (direct && !press) || lift !== target || (active && !direct && x !== goal) ||
+          Math.abs(flow) > .001 || Math.abs(shear) > .001) queue();
+    }
+    function select(item, point = null) {
+      if (plain.matches) return;
+      if (nav && item !== active) {
+        active?.link.classList.remove('is-lit');
+        item?.link.classList.add('is-lit');
+      }
+      active = item;
+      sample = point;
+      if (!item) {
+        if (lens.isConnected) {
+          if (!frame) last = performance.now();
+          queue();
         }
         return;
       }
-      if (event.pointerType !== 'touch') hovered = link;
-      const box = link.getBoundingClientRect();
-      goalLight = clamp((event.clientX - box.left + 4) / (box.width + 8), .1, .9);
-      select();
+      const now = performance.now();
+      if (!lens.isConnected) {
+        center.set(item.x);
+        row.append(lens);
+        row.classList.add('has-lens');
+        last = now - 24;
+      } else if (!frame) last = now - 12;
+      lens.style.top = item.y + 'px';
+      lens.style.width = (point?.width ?? item.width) + 'px';
+      render(now);
     }
-    row.addEventListener('pointerover', point);
+    function point(event) {
+      if (plain.matches || !event.isPrimary || (!press && (event.buttons || event.pointerType === 'touch'))) return;
+      if (!items) measure();
+      const first = items[0], end = items.at(-1);
+      const px = event.clientX, py = event.clientY;
+      if (press && nav && !dragged && event.type === 'pointermove' &&
+          Math.abs(px - press.x) > Math.max(6, Math.abs(py - press.y))) {
+        dragged = true;
+        if (event.pointerType !== 'touch') row.setPointerCapture(event.pointerId);
+      }
+      if (px < first.box.left || px > end.box.right || py < first.box.top || py > first.box.bottom) {
+        if (sample || active !== focused) select(focused);
+        return;
+      }
+      const raw = px - first.box.left + first.x - first.box.width / 2;
+      const right = items.find(i => i.x >= raw) || end;
+      const left = items[Math.max(0, items.indexOf(right) - 1)];
+      const u = clamp((raw - left.x) / (right.x - left.x || 1), 0, 1);
+      const item = u < .5 ? left : right;
+      const width = left.width + (right.width - left.width) * u * u * (3 - 2 * u);
+      const edge = clamp(raw, first.x, end.x);
+      const x = edge + 5 * Math.tanh((raw - edge) / 18);
+      const time = performance.now();
+      const elapsed = sample ? time - sample.time : Infinity;
+      const flow = elapsed < 85 ? Math.tanh((x - sample.x) / Math.max(5, elapsed) / .82) : 0;
+      // Resume from the resting position without a jump on a one-pixel move.
+      const bias = sample && !press ? (position - sample.x) * Math.exp(-Math.abs(x - sample.x) / 9) : 0;
+      select(item, { raw, x, width, time, flow, bias, dy: py - item.box.top - item.box.height / 2 });
+    }
+    row.addEventListener('pointerenter', event => {
+      if (!plain.matches && event.pointerType !== 'touch') { measure(); point(event); }
+    });
     row.addEventListener('pointermove', point);
     row.addEventListener('pointerdown', event => {
-      if (plain.matches || event.button !== 0 || !event.isPrimary) return;
-      pressed = event.target.closest('a');
-      if (pressed) holdUntil = performance.now() + 115;
+      if (!event.isPrimary) return;
+      dragged = false;
+      if (plain.matches || event.button || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      if (!event.target.closest('a')) return;
+      measure();
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      tapUntil = performance.now() + 75;
       point(event);
     });
-    row.addEventListener('pointerup', () => { pressed = null; select(); });
-    row.addEventListener('pointerleave', () => { hovered = pressed = null; select(); });
-    row.addEventListener('pointercancel', clear);
-    row.addEventListener('focusin', event => {
-      if (!event.target.matches('a:focus-visible')) return;
-      focused = event.target;
-      hovered = null; goalLight = .32; select();
+    row.addEventListener('pointerup', event => {
+      if (press?.id !== event.pointerId) return;
+      point(event);
+      const link = sample && active?.link;
+      press = null;
+      if (event.pointerType === 'touch' || dragged) select(focused);
+      else queue();
+      if (dragged && link) link.click();
     });
-    row.addEventListener('focusout', () => { focused = null; select(); });
-    window.addEventListener('blur', clear);
+    if (nav) {
+      // A horizontal scrub commits once, on release inside this row only.
+      window.addEventListener('keydown', event => {
+        if (press && event.key === 'Escape') {
+          dragged = true;
+          reset();
+        }
+      });
+      row.addEventListener('dragstart', event => { if (press) event.preventDefault(); });
+      row.addEventListener('click', event => {
+        if (dragged && event.isTrusted && event.detail) event.preventDefault();
+      }, true);
+    }
+    row.addEventListener('pointerleave', () => {
+      if (!dragged) press = null;
+      if (!press) { items = null; select(focused); }
+    });
+    row.addEventListener('pointercancel', reset);
+    row.addEventListener('lostpointercapture', event => {
+      if (press?.id === event.pointerId && !row.hasPointerCapture(event.pointerId)) reset();
+    });
+    function focus(link) {
+      measure();
+      focused = items.find(i => i.link === link);
+      select(focused);
+    }
+    row.addEventListener('focusin', e => { if (e.target.matches('a:focus-visible')) focus(e.target); });
+    row.addEventListener('focusout', () => {
+      focused = null;
+      if (!sample) select(null);
+    });
+    window.addEventListener('blur', reset);
     window.addEventListener('resize', () => {
-      if (active) { measure(); queue(); }
+      reset();
+      if (row.querySelector(':focus-visible')) focus(document.activeElement);
     });
     plain.addEventListener('change', () => {
-      clear();
-      if (!plain.matches) {
-        focused = row.querySelector('a:focus-visible');
-        if (!focused && matchMedia('(hover: hover)').matches) hovered = row.querySelector('a:hover');
-        if (focused || hovered) select();
-      }
+      reset();
+      if (!plain.matches && row.querySelector(':focus-visible')) focus(document.activeElement);
     });
   }
-
   document.querySelectorAll('.site-header nav, .intro-links, .work-meta .links').forEach(connectRow);
-
   function connectControl(control) {
     let release;
     function reflect(event) {
       if (plain.matches) return;
       const box = control.getBoundingClientRect();
       const ratio = clamp((event.clientX - box.left) / box.width, 0, 1);
+      const height = clamp((event.clientY - box.top) / box.height, 0, 1);
       control.style.setProperty('--shine', (15 + ratio * 70) + '%');
+      control.style.setProperty('--glance', (height * 20 - 10) + '%');
     }
     function clear() {
       clearTimeout(release);
       control.removeAttribute('data-pressed');
       control.style.removeProperty('--shine');
+      control.style.removeProperty('--glance');
     }
     control.addEventListener('pointermove', reflect);
     control.addEventListener('pointerdown', event => {
-      if (plain.matches || event.pointerType !== 'touch' || !event.isPrimary) return;
+      if (plain.matches || !event.isPrimary || event.button) return;
       reflect(event);
+      if (event.pointerType !== 'touch') return;
       // Keep quick taps visible without delaying navigation or the native click.
       control.setAttribute('data-pressed', '');
       clearTimeout(release);

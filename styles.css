@@ -59,7 +59,20 @@
 
 html:has(.lightbox[open]) { overflow: hidden; }
 .lightbox-stage { container-type: size; }
-.lightbox-stage figure { width: 100%; }
+.lightbox-stage figure { width: 100%; position: relative; }
+.adjacent-photo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+  aspect-ratio: var(--photo-ratio);
+  width: min(100%, var(--photo-width), calc(100cqh * var(--photo-ratio)));
+}
+.adjacent-photo img { display: block; height: 100%; width: 100%; object-fit: contain; }
+.adjacent-photo .watermark { right: 16px; bottom: 16px; font-size: 12px; }
+@media (max-width: 520px) {
+  .adjacent-photo .watermark { right: 10px; bottom: 10px; font-size: 10px; }
+}
 .lightbox-stage figcaption { width: 100%; text-align: center; }
 /* Fit the image and its caption together without changing the image's proportions. */
 .lightbox-photo {
@@ -86,11 +99,13 @@ html:has(.lightbox[open]) { overflow: hidden; }
 }
 .viewer-caption strong { font-size: 16px; font-weight: 550; letter-spacing: -.025em; }
 .viewer-caption small { font-size: 11px; color: var(--muted); }
-.lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-stage { padding: 16px 0; }
+.lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-stage {
+  padding: 16px 0;
+  touch-action: pan-y pinch-zoom;
+}
 .lightbox[data-gallery-nav]:not([data-portrait]) .lightbox-photo {
   width: min(100%, var(--photo-width), calc(100cqh * var(--photo-ratio, 1)));
   container-type: inline-size;
-  touch-action: pan-y pinch-zoom;
 }
 /* Leave space for the lens when a short window makes a portrait unusually narrow. */
 @media (min-width: 621px) and (min-height: 501px) {
@@ -138,6 +153,8 @@ html:has(.lightbox[open]) { overflow: hidden; }
   transition: transform 100ms ease-out, opacity 160ms ease-out;
 }
 .dock-surface.is-compact.is-pulsing, .dock-surface.is-compact.is-pulsing span { transition: none; }
+.dock-surface.is-compact.is-tracking { transition: transform 95ms ease-out; }
+.dock-surface.is-compact.is-tracking span { transition: opacity 65ms ease-out; }
 .dock-surface canvas {
   position: absolute; inset: calc(-1 * var(--bleed));
   width: calc(100% + 2 * var(--bleed)); height: calc(100% + 2 * var(--bleed));
@@ -227,7 +244,7 @@ html:has(.lightbox[open]) { overflow: hidden; }
     animation: settle 380ms cubic-bezier(.18, .65, .3, 1);
   }
   @keyframes settle {
-    from { opacity: .86; transform: translateY(3px); }
+    from { opacity: var(--initial-opacity, .86); transform: translateY(3px); }
     to { opacity: 1; transform: translateY(0); }
   }
 }
@@ -270,24 +287,37 @@ html:has(.lightbox[open]) { overflow: hidden; }
   position: relative;
   isolation: isolate;
 }
+/* Split each gap between its two links, keeping the original text positions. */
+.site-header nav { --reach: 13.5px; }
+.intro-links { --reach: 12px; }
+.work-meta .links { --reach: 8.5px; }
+:is(.site-header nav, .intro-links, .work-meta .links) a {
+  padding-inline: var(--reach);
+  margin-inline: calc(-1 * var(--reach));
+}
 .site-header nav a {
-  --reach: 11px;
+  touch-action: pan-y pinch-zoom;
   position: relative;
   display: inline-flex;
   align-items: center;
-  padding-inline: var(--reach);
-  margin-inline: calc(-1 * var(--reach));
   min-height: 44px;
   border-radius: 22px;
 }
-@media (max-width: 760px) { .site-header nav a { --reach: 8px; } }
-@media (max-width: 520px) { .site-header nav a { --reach: 7px; } }
+@media (max-width: 760px) { .site-header nav { --reach: 10px; } }
+@media (max-width: 520px) {
+  .site-header nav { --reach: 8.5px; }
+  .intro-links { --reach: 10.5px; }
+  .work-meta .links { --reach: 7.5px; }
+  .site-header nav a:last-of-type { padding-right: 7px; margin-right: -7px; }
+}
 @media (max-width: 359px) {
-  .site-header nav a { --reach: 5px; }
+  .site-header nav { --reach: 6px; }
   .site-header nav a:last-of-type { padding-right: 3px; margin-right: -3px; }
 }
 .site-header nav a:focus-visible { outline-offset: -3px; }
 .has-lens a:is(:hover, :focus-visible, :active) { color: var(--ink); text-decoration: none; }
+.site-header nav.has-lens a { color: inherit; transition: color 85ms linear; }
+.site-header nav.has-lens a.is-lit { color: var(--ink); }
 .more-background > summary { width: fit-content; }
 .more-background > summary::after, .back-top::after {
   content: "";
@@ -305,7 +335,7 @@ html:has(.lightbox[open]) { overflow: hidden; }
   border-radius: 999px;
   border: 1px solid transparent;
   background:
-    radial-gradient(ellipse 55% 82% at var(--shine, 29%) -10%, var(--light), transparent 96%) padding-box,
+    radial-gradient(ellipse 55% 82% at var(--shine, 29%) calc(-10% + var(--glance, 0%)), var(--light), transparent 96%) padding-box,
     linear-gradient(177deg, var(--surface-top), var(--surface-center) 57%, var(--surface-base)) padding-box,
     radial-gradient(ellipse 45% 70% at var(--shine, 29%) 0%, var(--specular), transparent) border-box,
     radial-gradient(ellipse 42% 55% at calc(100% - var(--shine, 29%)) 100%, var(--specular), transparent) border-box,
@@ -321,7 +351,8 @@ html:has(.lightbox[open]) { overflow: hidden; }
   --light: #eff6ff25;
   --shade: #0006;
 }
-.link-lens { left: 0; }
+.link-lens { left: 0; height: 28px; }
+.site-header .link-lens { height: 33px; }
 .intro-links .link-lens, .links .link-lens { filter: opacity(.82); }
 .theme-toggle::after, .demo-action::before, .more-background > summary::before,
 .gallery-summary::before, .back-top::before {
@@ -366,7 +397,10 @@ html:has(.lightbox[open]) { overflow: hidden; }
   .theme-toggle svg { transition: transform 480ms cubic-bezier(.22, 1.24, .36, 1), scale 280ms var(--spring); }
   .theme-toggle:is(:active, [data-pressed]) svg { scale: .82; }
   .more-background > summary span { transition: transform 360ms var(--spring); }
-  .more-background[open] > .timeline-row { animation: settle 260ms ease-out; }
+  .more-background[open] > .timeline-row {
+    --initial-opacity: 1;
+    animation: settle 230ms ease-out;
+  }
   .demo-action span, .gallery-summary [aria-hidden] {
     display: inline-block;
     transition: transform 300ms var(--spring);

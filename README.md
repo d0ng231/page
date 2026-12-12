@@ -20,7 +20,7 @@ Open `http://127.0.0.1:4173/page/`. The root URL also works. Without npm, use `n
 - `index.html`: biography, five projects, the MELD demo, background, and a photography gallery. Research content was checked against the CV updated October 29, 2026.
 - `styles.css`: compact responsive layout, light/dark themes, subtle hover feedback, and reduced-motion support.
 - `theme.js` restores the saved theme before the first paint. `app.js` handles the theme switch, photo viewer, and older section bookmarks.
-- `motion.js` moves a shared highlight across navigation, contact, and research links on hover, touch, and keyboard focus. Each highlight stops animating at rest. Visitors who request less motion, less transparency, or higher contrast get standard controls.
+- `motion.js` follows the pointer across navigation, contact, and research links. In the top navigation a horizontal drag selects the link under the release point. Escape or releasing outside the row cancels it. Native links also work by keyboard. Visitors who request less motion, less transparency, or higher contrast get standard controls.
 - `assets/photos/`: responsive web copies of photographs selected by Matt from Apple Photos and his edited files. Full compositions, borders, and collages are retained. Large images use up to 2400 pixels on the long edge, without upscaling; the gallery offers 400-pixel and up-to-720-pixel thumbnails. The portrait also has a 1080-pixel option for high-density screens. Web exports omit EXIF and location metadata; library originals are unchanged. The previous four image URLs remain available for existing links.
 - `assets/design/`: Manrope font and OFL license, favicon, social card.
 - `archive/indigo/`: preserved original Jekyll source, excluded from publication.
@@ -37,7 +37,7 @@ The latest CV's phone number and private Google Doc URL are not included in the 
 
 All primary content is available without JavaScript. The site opens in dark mode and remembers a visitor's theme choice when local storage is available. The portrait links directly to its full-size JPEG. With JavaScript it opens in the photo viewer, which supports Escape and returns focus to the opening link. Arrow keys move between photographs in the gallery.
 
-The enlarged gallery groups Previous, the photo count, and Next in one glass control. Use the buttons, the left and right arrow keys, or a horizontal swipe on a photograph. On small screens the control sits below the image. During a swipe the photograph follows the finger slightly and the glass highlights the direction of travel. A short swipe settles back on the current photo. The effect stops drawing at rest. Reduced motion, reduced transparency, and high contrast use a solid control.
+The enlarged gallery groups Previous, the photo count, and Next in one glass control. Use the buttons, the left and right arrow keys, or a horizontal swipe. On small screens the control sits below the image. The photograph follows the finger and reveals the neighboring preview when available. Distance and release speed determine whether to turn or settle back. The effect stops drawing at rest. Reduced motion, reduced transparency, and high contrast use a solid control.
 
 ## GitHub Pages
 

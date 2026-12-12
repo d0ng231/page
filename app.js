@@ -30,6 +30,7 @@ let fullImage;
 let glass;
 let swipe;
 let settlePhoto;
+let neighbor;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function cancelFullImage() {
@@ -45,7 +46,7 @@ new ResizeObserver(() => {
   }
 }).observe(title);
 
-function loadPhoto(link, name, metadata = '', direction = 0) {
+function loadPhoto(link, name, metadata = '', entry) {
   cancelFullImage();
   const request = ++imageRequest;
   const thumbnail = link.querySelector('img');
@@ -84,8 +85,8 @@ function loadPhoto(link, name, metadata = '', direction = 0) {
     imageFrame.setAttribute('aria-busy', 'false');
     setCaption();
     // Start on the first visible preview, never replay on the full-size swap.
-    if (direction && lightbox.open && !swipe?.dragging) animatePhoto(direction * 9, .91);
-    direction = 0;
+    if (entry && lightbox.open && !swipe?.dragging) animatePhoto(entry.offset, entry.velocity, .91);
+    entry = null;
   };
   largeImage.onerror = () => {
     if (fullFailed) imageUnavailable();
@@ -115,12 +116,15 @@ function loadPhoto(link, name, metadata = '', direction = 0) {
   full.src = link.href;
 }
 
-function showGalleryPhoto(index, direction) {
-  activePhoto = (index + photos.length) % photos.length;
+function photoIndex(index) {
+  return (index + photos.length) % photos.length;
+}
+function showGalleryPhoto(index, entry) {
+  activePhoto = photoIndex(index);
   const link = photos[activePhoto];
   imageFrame.dataset.watermark = link.dataset.watermark;
   const [name, ...details] = [...link.closest('figure').querySelectorAll('figcaption span')].map(span => span.textContent);
-  loadPhoto(link, name, details.join(' · '), direction);
+  loadPhoto(link, name, details.join(' · '), entry);
   count.textContent = `${String(activePhoto + 1).padStart(2, '0')} / ${String(photos.length).padStart(2, '0')}`;
 }
 
@@ -148,10 +152,48 @@ portrait.addEventListener('click', event => openPhoto(event, null));
 photos.forEach((photo, index) => photo.addEventListener('click', event => openPhoto(event, index)));
 
 document.querySelector('.lightbox-close').addEventListener('click', () => lightbox.close());
-function turnPhoto(direction) {
+// During a swipe the two photographs travel as a single strip. Never fetch an
+// original just to populate the edge of the screen.
+function removeNeighbor() {
+  neighbor?.remove();
+  neighbor = null;
+}
+function placeNeighbor(side, offset, outgoing) {
+  if (!side) { removeNeighbor(); return; }
+  if (neighbor?.side !== side) {
+    removeNeighbor();
+    const link = photos[photoIndex(activePhoto + side)];
+    const thumbnail = link.querySelector('img');
+    if (!outgoing && (!thumbnail.complete || !thumbnail.naturalWidth)) return;
+    const img = new Image();
+    img.alt = '';
+    img.src = outgoing || thumbnail.currentSrc || thumbnail.src;
+    const width = Number(thumbnail.getAttribute('width'));
+    neighbor = document.createElement('div');
+    neighbor.side = side;
+    neighbor.className = 'adjacent-photo';
+    neighbor.setAttribute('aria-hidden', 'true');
+    neighbor.dataset.watermark = link.dataset.watermark;
+    neighbor.style.setProperty('--photo-ratio', width / Number(thumbnail.getAttribute('height')));
+    neighbor.style.setProperty('--photo-width', width + 'px');
+    neighbor.style.translate = `calc(-50% + ${side * 100}vw) -50%`;
+    neighbor.append(img, imageFrame.querySelector('.watermark').cloneNode());
+    imageFrame.after(neighbor);
+  }
+  neighbor.style.transform = `translateX(${offset}px)`;
+}
+function turnPhoto(direction, velocity = 0) {
   if (activePhoto === null || !lightbox.open) return;
+  const carry = neighbor?.side === direction && swipe?.dragging && !reduceMotion.matches &&
+    imageFrame.animate && largeImage.complete && largeImage.naturalWidth;
+  const offset = carry ? swipe.offset + direction * innerWidth : direction * (swipe?.dragging ? 38 : 9);
+  const outgoing = largeImage.currentSrc;
   resetSwipe();
-  showGalleryPhoto(activePhoto + direction, direction);
+  showGalleryPhoto(activePhoto + direction, carry ? null : { offset, velocity });
+  if (carry) {
+    placeNeighbor(-direction, offset, outgoing);
+    animatePhoto(offset, velocity);
+  }
   glass?.pulse(direction);
 }
 document.querySelector('.photo-prev').addEventListener('click', () => turnPhoto(-1));
@@ -165,14 +207,33 @@ lightbox.addEventListener('keydown', event => {
 });
 
 // A deliberate single-finger swipe turns one photo. Leave pinch zoom and screen edges to the OS.
-function animatePhoto(offset, opacity = 1) {
-  if (reduceMotion.matches || !imageFrame.animate) return;
-  settlePhoto = imageFrame.animate([
-    { transform: `translateX(${offset}px)`, opacity },
-    { transform: 'translateX(0)', opacity: 1 },
-  ], { duration: 280, easing: 'cubic-bezier(.19,.85,.25,1)' });
+function animatePhoto(offset, velocity = 0, opacity = 1) {
+  if (reduceMotion.matches || !imageFrame.animate) { removeNeighbor(); return; }
+  // Sample a damped spring once. Its starting speed matches the release, and the
+  // browser can then run the whole return on the compositor.
+  const duration = 390;
+  const frames = [];
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32 * duration / 1000;
+    const x = Math.exp(-16 * t) * (offset * Math.cos(12 * t) +
+      (velocity * 1000 + 16 * offset) / 12 * Math.sin(12 * t));
+    frames.push({
+      transform: `translateX(${i === 32 ? 0 : x}px)`,
+      opacity: 1 - (1 - opacity) * Math.max(0, 1 - t / .12),
+    });
+  }
+  settlePhoto?.cancel();
+  settlePhoto = imageFrame.animate(frames, { duration });
+  if (neighbor) {
+    neighbor.style.transform = '';
+    neighbor.animate(frames, { duration });
+    settlePhoto.onfinish = event => {
+      if (event.target === settlePhoto) removeNeighbor();
+    };
+  }
 }
 function resetSwipe() {
+  removeNeighbor();
   settlePhoto?.cancel();
   settlePhoto = null;
   if (swipe?.dragging) {
@@ -185,42 +246,68 @@ reduceMotion.addEventListener('change', resetSwipe);
 lightbox.addEventListener('pointerdown', event => {
   if (swipe) releaseSwipe();
   if (activePhoto === null || event.pointerType !== 'touch' || !event.isPrimary ||
-      !imageFrame.contains(event.target) || event.clientX < 24 || event.clientX > innerWidth - 24 ||
+      !event.target.closest('.lightbox-stage') || event.clientX < 24 || event.clientX > innerWidth - 24 ||
       window.visualViewport?.scale > 1) return;
-  swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, start: 0, offset: 0 };
+  swipe = {
+    id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, start: 0, offset: 0,
+    width: Math.min(innerWidth, 560), lastX: event.clientX, time: event.timeStamp, velocity: 0,
+  };
 });
+// Use the last part of the gesture so braking, reversing and pausing all matter.
+function swipeVelocity(event) {
+  const dt = Math.max(1, event.timeStamp - swipe.time);
+  const speed = Math.max(-1.6, Math.min(1.6, (event.clientX - swipe.lastX) / dt));
+  swipe.velocity += (speed - swipe.velocity) * (1 - Math.exp(-dt / 36));
+  swipe.time = event.timeStamp;
+  swipe.lastX = event.clientX;
+}
 lightbox.addEventListener('pointermove', event => {
-  if (swipe?.id !== event.pointerId || reduceMotion.matches) return;
+  if (swipe?.id !== event.pointerId) return;
   const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
+  swipeVelocity(event);
   if (!swipe.dragging) {
-    if (Math.abs(dx) < Math.max(8, Math.abs(dy) * 1.6)) return;
+    if (Math.abs(dy) > Math.max(10, Math.abs(dx) * 1.2)) { swipe = null; return; }
+    if (Math.abs(dx) < Math.max(5, Math.abs(dy) * 1.4)) return;
     // A tap must not cut off a transition. A new drag takes over from its current position.
     if (settlePhoto?.playState === 'running') {
       const transform = getComputedStyle(imageFrame).transform;
       if (transform !== 'none') swipe.start = new DOMMatrixReadOnly(transform).m41;
       settlePhoto.cancel();
       settlePhoto = null;
+      removeNeighbor();
     }
     swipe.dragging = true;
   }
-  const progress = Math.tanh((dx + swipe.start * 4) / 88);
-  swipe.offset = progress * 22;
+  if (reduceMotion.matches) return;
+  // Track the finger directly until the image has moved a fifth of the width.
+  // Past that point the extra distance has smoothly increasing resistance.
+  const free = swipe.width * .2;
+  const extra = Math.max(0, Math.abs(dx) - free);
+  const travel = Math.min(Math.abs(dx), free) + extra / (1 + extra / (swipe.width * .32));
+  swipe.offset = swipe.start + Math.sign(dx) * travel;
   imageFrame.style.transform = `translateX(${swipe.offset}px)`;
-  glass?.pull(-progress);
+  placeNeighbor(-Math.sign(swipe.offset), swipe.offset);
+  glass?.pull(-Math.tanh(swipe.offset / free));
 });
-function releaseSwipe() {
+function releaseSwipe(velocity = 0) {
   if (!swipe?.dragging) { swipe = null; return; }
   const offset = swipe.offset;
-  resetSwipe();
-  if (offset) animatePhoto(offset);
+  swipe = null;
+  imageFrame.style.removeProperty('transform');
+  glass?.pull(0);
+  if (offset) animatePhoto(offset, velocity);
 }
-lightbox.addEventListener('pointercancel', releaseSwipe);
-window.addEventListener('blur', releaseSwipe);
+lightbox.addEventListener('pointercancel', () => releaseSwipe());
+window.addEventListener('blur', () => releaseSwipe());
 lightbox.addEventListener('pointerup', event => {
   if (swipe?.id !== event.pointerId) return;
   const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
-  if (Math.abs(dx) > Math.max(46, Math.abs(dy) * 1.6)) turnPhoto(dx < 0 ? 1 : -1);
-  else releaseSwipe();
+  if (swipe.lastX !== event.clientX) swipeVelocity(event);
+  const velocity = swipe.velocity * Math.exp(-Math.max(0, event.timeStamp - swipe.time - 20) / 46);
+  const projection = Math.abs(dx) + Math.sign(dx) * velocity * 110;
+  if (Math.abs(dx) > Math.max(18, Math.abs(dy) * 1.5) && projection > swipe.width * .17) {
+    turnPhoto(dx < 0 ? 1 : -1, velocity);
+  } else releaseSwipe(velocity);
 });
 lightbox.addEventListener('close', () => {
   if (lightbox.open) return;
@@ -271,15 +358,19 @@ function compactGlass(dock, surface) {
     bounce?.cancel();
     surface.classList.remove('is-pulsing');
   }
-  function pull(amount) {
-    if (amount) stopPulse();
-    surface.style.transform = amount ? `translateX(${amount * 2}px) scale(1.025, 1.1)` : '';
-    glow.style.transform = `translateX(${amount * 57}px)`;
-    glow.style.opacity = amount ? '1' : '0';
+  function pull(amount, pressure = Math.abs(amount)) {
+    if (pressure) stopPulse();
+    surface.classList.toggle('is-tracking', pressure > 0);
+    surface.style.transform = pressure
+      ? `translateX(${amount * 2.5}px) scale(${1 + .024 * pressure}, ${1 + .104 * pressure})` : '';
+    if (pressure) glow.style.transform = `translateX(${amount * 73}px)`;
+    glow.style.opacity = pressure ? String(Math.sqrt(pressure)) : '0';
   }
   function point(event) {
+    if (!event.isPrimary) return;
     const box = dock.getBoundingClientRect();
-    pull(Math.max(-1, Math.min(1, (event.clientX - box.left) / box.width * 2 - 1)));
+    const amount = (event.clientX - box.left) / box.width * 2 - 1;
+    pull(Math.max(-1, Math.min(1, amount)), event.buttons ? 1 : .4);
   }
   dock.addEventListener('pointerdown', point, { signal });
   dock.addEventListener('pointermove', point, { signal });
@@ -295,11 +386,11 @@ function compactGlass(dock, surface) {
       stopPulse();
       // Do not let a CSS release transition compete with the new animation.
       surface.classList.add('is-pulsing');
-      const timing = { duration: 510, easing: 'cubic-bezier(.2,.65,.28,1)' };
+      const timing = { duration: 410, easing: 'cubic-bezier(.23,.54,.32,1)' };
       wave = glow.animate([
-        { transform: `translateX(${-step * 77}px)`, opacity: 0 },
-        { opacity: 1, offset: .42 },
-        { transform: `translateX(${step * 77}px)`, opacity: 0 },
+        { transform: `translateX(${step * 54}px)`, opacity: .78 },
+        { opacity: .95, offset: .25 },
+        { transform: `translateX(${-step * 64}px)`, opacity: 0 },
       ], timing);
       bounce = surface.animate([
         { transform: start },
@@ -314,7 +405,7 @@ function compactGlass(dock, surface) {
       stopPulse();
       glow.remove();
       surface.style.removeProperty('transform');
-      surface.classList.remove('is-compact');
+      surface.classList.remove('is-compact', 'is-tracking');
     },
   };
 }
@@ -387,7 +478,8 @@ function photoGlass(dock, surface) {
     const dt = Math.min(32, Math.max(0, now - lastTime));
     lastTime = now;
     const goal = pressed ? 1.55 : pull ? Math.abs(pull) * 1.3 : hovering || focused ? .85 : 0;
-    position += (target - position) * (1 - Math.exp(-dt / 58));
+    if (hovering || pressed || pull) position = target;
+    else position += (target - position) * (1 - Math.exp(-dt / 45));
     for (let left = dt; left > 0; left -= 8) {
       const seconds = Math.min(left, 8) / 1000;
       velocity += ((goal - pressure) * 510 - velocity * 32) * seconds;
@@ -395,8 +487,8 @@ function photoGlass(dock, surface) {
     }
     const moving = Math.abs(pressure - goal) > .002 || Math.abs(velocity) > .035 || Math.abs(position - target) > .001;
     if (!moving) { pressure = goal; velocity = 0; position = target; }
-    const t = Math.max(0, Math.min(1, (now - started) / 590));
-    const travel = .5 - direction * .54 * Math.cos(t * Math.PI);
+    const t = Math.max(0, Math.min(1, (now - started) / 460));
+    const travel = .5 + direction * .45 * Math.cos(t * Math.PI);
     const wave = t < 1 ? Math.sin(t * Math.PI) ** 1.3 : 0;
     lens.setTransform(scale, 0, 0, scale, margin * scale, margin * scale);
     lens.clearRect(-margin, -margin, w / scale, h / scale);
@@ -405,6 +497,8 @@ function photoGlass(dock, surface) {
   }
 
   function point(event) {
+    if (!event.isPrimary) return;
+    if (pressed) started = -Infinity;
     const b = dock.getBoundingClientRect();
     target = Math.max(.08, Math.min(.92, (event.clientX - b.left) / b.width));
     hovering = event.pointerType !== 'touch';
