@@ -7,6 +7,25 @@ import { once } from 'node:events';
 import { build } from '../scripts/build.mjs';
 import { createSiteServer } from '../scripts/serve.mjs';
 
+await test('Selected work has stable project links and consistent ICLR listings', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const projects = new Map([...html.matchAll(/<article\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)]
+    .map(([, id, body]) => [id, body]));
+  for (const id of ['meld', 'overjet', 'octa-svr', 'gft', 'ddevenet']) {
+    assert.ok(projects.has(id), `Missing project link #${id}`);
+  }
+  for (const [id, name] of [['meld', 'MELD'], ['overjet', 'Overjet-1']]) {
+    const body = projects.get(id);
+    assert.ok(body.includes(`<h3>${name}</h3>`));
+    assert.match(body, /class="mono work-year">2027<\/span>/);
+    assert.match(body, /class="publication">ICLR 2027<\/span>/);
+    assert.doesNotMatch(body, /under review/i);
+  }
+  assert.match(projects.get('overjet'), /Research at Overjet/);
+  const demo = html.match(/<a class="demo-link" href="([^"]+)"/)[1];
+  assert.ok(projects.get('meld').includes(`href="${demo}"`), 'Both MELD demo links should agree');
+});
+
 await test('The gallery starts with six photos and discloses the rest without scripting', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const section = html.match(/<section\b[^>]* id="photos"[^>]*>([\s\S]*?)<\/section>/)[1];
@@ -57,8 +76,14 @@ await test('Production site is complete, subpath-safe, and contains no private s
   for (const [, set] of html.matchAll(/srcset="([^"]+)"/g)) {
     for (const candidate of set.split(',')) await access(join(output, candidate.trim().split(/\s+/)[0]));
   }
-  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+  const anchors = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
+  const ids = new Set(anchors);
+  assert.equal(ids.size, anchors.length, 'Each fragment should point to exactly one element');
   for (const match of html.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.has(match[1]), `Missing anchor ${match[1]}`);
+  for (const [link] of html.matchAll(/<a\b[^>]*target="_blank"[^>]*>/g)) {
+    assert.match(link, /href="https:\/\//);
+    assert.match(link, /rel="noopener noreferrer"/);
+  }
   for (const privatePath of ['.git', '.qa', 'archive', 'scripts', 'tests', 'package.json', 'assets/images']) {
     await assert.rejects(access(join(output, privatePath)));
   }

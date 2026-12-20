@@ -17,7 +17,7 @@ Open `http://127.0.0.1:4173/page/`. The root URL also works. Without npm, use `n
 
 ## Content and design
 
-- `index.html`: biography, five projects, the MELD demo, background, and a photography gallery. Research content was checked against the CV updated October 29, 2026.
+- `index.html` contains the biography, five projects, the MELD demo, background, and a photography gallery. Selected work uses the publication year. MELD and Overjet-1 are listed under ICLR 2027. The background timeline uses the dates of each role.
 - `styles.css`: compact responsive layout, light/dark themes, subtle hover feedback, and reduced-motion support.
 - `theme.js` restores the saved theme before the first paint. `app.js` handles the theme switch, photo viewer, and older section bookmarks.
 - `motion.js` follows the pointer across navigation, contact, and research links. In the top navigation a horizontal drag selects the link under the release point. Escape or releasing outside the row cancels it. Native links also work by keyboard. Visitors who request less motion, less transparency, or higher contrast get standard controls.
@@ -47,6 +47,8 @@ The included workflow tests and builds the `matt` branch, then publishes only `d
 
 Public URL: `https://d0ng231.github.io/page/`. If the repository or domain changes, update the canonical/social URLs, `robots.txt`, `sitemap.xml`, and `404.html`. GitHub repository redirects do not redirect the former Pages path `/web/`.
 
-The navigation uses three shareable anchors: `#work`, `#demo`, and `#photos`. The corresponding short paths (`/page/work/`, `/page/demo/`, and `/page/photos/`) open those same sections. Previous section paths, their `.html` forms, and the former homepage anchors still work.
+The main navigation links to `#work`, `#demo`, and `#photos`. The corresponding short paths (`/page/work/`, `/page/demo/`, and `/page/photos/`) open those same sections. Previous section paths, their `.html` forms, and the former homepage anchors still work.
+
+Each project also has a direct link. Append `#meld`, `#overjet`, `#octa-svr`, `#gft`, or `#ddevenet` to the homepage URL. These links work without JavaScript.
 
 The build and preview share a list of publishable files and reject symbolic links. The homepage, redirects, and 404 page use a Content Security Policy that allows local scripts, styles, fonts, and images and blocks form submissions and background network requests. The release workflow pins its actions to commit SHAs. Only the deployment job can publish to Pages.
