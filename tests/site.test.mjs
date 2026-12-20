@@ -39,6 +39,12 @@ await test('The gallery starts with six photos and discloses the rest without sc
     new RegExp('View all ' + photoCount(section) + ' photographs'));
   const links = [...section.matchAll(/<a href="([^"]+\.jpg)"[^>]*>\s*<img\b[^>]*\bsrcset="([^"]+)"/g)];
   assert.equal(links.length, photoCount(section));
+  assert.equal(new Set(links.map(([, url]) => url)).size, links.length, 'Each photo appears once per gallery');
+  for (const [image] of section.matchAll(/<img\b[^>]*>/g)) {
+    assert.match(image, /loading="lazy"/);
+    assert.match(image, /\bwidth="[1-9]\d*"/, 'Reserve image width before laying out the next batch');
+    assert.match(image, /\bheight="[1-9]\d*"/, 'Reserve image height before laying out the next batch');
+  }
   for (const [, original, candidates] of links) {
     const sources = candidates.split(',').map(candidate => candidate.trim().split(/\s+/)[0]);
     assert.ok(!sources.includes(original), 'Opening the viewer should request the full photograph');

@@ -151,6 +151,83 @@ function openPhoto(event, index) {
 portrait.addEventListener('click', event => openPhoto(event, null));
 photos.forEach((photo, index) => photo.addEventListener('click', event => openPhoto(event, index)));
 
+// Keep the native disclosure if automatic loading isn't available.
+function enablePhotoStream() {
+  const gallery = document.querySelector('#photo-gallery > .gallery');
+  const disclosure = document.querySelector('.gallery-more');
+  const more = document.querySelector('#more-photos');
+  if (!gallery?.childElementCount || !more?.childElementCount || !disclosure || disclosure.open ||
+      !window.IntersectionObserver || !window.ResizeObserver ||
+      !CSS.supports('grid-column', 'min(1, 2)') || !getComputedStyle(gallery).getPropertyValue('--columns')) return;
+
+  const initial = gallery.childElementCount;
+  const batchSize = 12;
+  function layout() {
+    const columns = Number(getComputedStyle(gallery).getPropertyValue('--columns'));
+    const bottoms = Array(columns).fill(0);
+    const cards = [...gallery.children];
+    const gap = parseFloat(getComputedStyle(cards[0]).marginBottom);
+    const heights = cards.map(card => card.getBoundingClientRect().height);
+    cards.forEach((card, index) => {
+      // Preserve the opening six. Later pictures fill the shortest column
+      // without rebalancing any photographs already on screen.
+      const column = index < initial ? Math.floor(index * columns / initial)
+        : bottoms.indexOf(Math.min(...bottoms));
+      card.style.setProperty('--column', column + 1);
+      card.style.marginTop = bottoms[column] + 'px';
+      bottoms[column] += heights[index] + gap;
+    });
+  }
+
+  // Recalculate if the column count or a caption's line breaks change.
+  const sizes = new ResizeObserver(layout);
+  const nearEnd = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting && entry.target === gallery.lastElementChild)) append();
+  }, { rootMargin: '640px 0px' });
+
+  function append(amount = batchSize) {
+    nearEnd.disconnect();
+    const batch = [...more.children].slice(0, amount);
+    gallery.append(...batch);
+    batch.forEach(card => sizes.observe(card));
+    // Set the new scroll height before the next wheel or keyboard event.
+    layout();
+    if (more.childElementCount) nearEnd.observe(gallery.lastElementChild);
+  }
+
+  gallery.classList.add('is-stream');
+  disclosure.hidden = true;
+  [...gallery.children].forEach(card => sizes.observe(card));
+  layout();
+  nearEnd.observe(gallery.lastElementChild);
+  gallery.addEventListener('focusin', event => {
+    if (more.childElementCount && gallery.lastElementChild.contains(event.target)) append();
+  });
+
+  // A fresh #photos link starts at the top. On reload, restore the visible
+  // photograph after the browser has followed the fragment.
+  const key = 'matt-photo-position';
+  window.addEventListener('pagehide', () => {
+    const index = [...gallery.children].findIndex(card => card.getBoundingClientRect().bottom > 0);
+    try {
+      if (index <= 0) return sessionStorage.removeItem(key);
+      const top = gallery.children[index].getBoundingClientRect().top;
+      sessionStorage.setItem(key, JSON.stringify({ index, top, count: gallery.childElementCount }));
+    } catch { /* Browsing still works with storage disabled. */ }
+  });
+  if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return;
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(key)); } catch { return; }
+  if (!Number.isInteger(saved?.index) || saved.index < 0 || !Number.isFinite(saved.top) ||
+      !Number.isInteger(saved.count) || saved.count <= initial || saved.index >= saved.count) return;
+  append(saved.count - initial);
+  const card = gallery.children[saved.index];
+  if (card) window.addEventListener('pageshow', () => requestAnimationFrame(() => {
+    window.scrollBy({ top: card.getBoundingClientRect().top - saved.top, behavior: 'instant' });
+  }), { once: true });
+}
+enablePhotoStream();
+
 document.querySelector('.lightbox-close').addEventListener('click', () => lightbox.close());
 // During a swipe the two photographs travel as a single strip. Never fetch an
 // original just to populate the edge of the screen.
