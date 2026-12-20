@@ -13,7 +13,7 @@ npm run build
 npm run preview
 ```
 
-Open `http://127.0.0.1:4173/page/`. The root URL also works. Without npm, use `node scripts/serve.mjs`, `node --test tests/*.test.mjs`, and `node scripts/build.mjs`. The page also works as a local HTML file.
+Open `http://127.0.0.1:4173/`. The preview also accepts the older `/page/` prefix. Without npm, use `node scripts/serve.mjs`, `node --test tests/*.test.mjs`, and `node scripts/build.mjs`. The page also works as a local HTML file.
 
 ## Content and design
 
@@ -43,14 +43,18 @@ The enlarged gallery groups Previous, the photo count, and Next in one glass con
 
 ## GitHub Pages
 
-Repository: https://github.com/d0ng231/page
+The primary address is [d0ng231.github.io](https://d0ng231.github.io/). The [source repository](https://github.com/d0ng231/page) remains on the `matt` branch. Commit the intended changes and run the following command from a clean working tree to publish both addresses.
 
-The included workflow tests and builds the `matt` branch, then publishes only `dist/`. In repository Settings → Pages, choose GitHub Actions. Pull requests run checks without deployment. Changes to the live site are published after a successful push and workflow run. A newer push supersedes an unfinished deployment for the same branch, so an outdated queued version does not block the latest update.
+```sh
+npm run deploy
+```
 
-Public URL: `https://d0ng231.github.io/page/`. If the repository or domain changes, update the canonical/social URLs, `robots.txt`, `sitemap.xml`, and `404.html`. GitHub repository redirects do not redirect the former Pages path `/web/`.
+The command tests the site, builds a fresh copy in a temporary directory and pushes the source to `page`. It publishes only the generated files to the [root site repository](https://github.com/d0ng231/d0ng231.github.io) on `main`. GitHub Pages serves that branch from `/`. Make edits in the source repository because each release replaces the generated tree.
 
-The main navigation links to `#work`, `#demo`, and `#photos`. The corresponding short paths (`/page/work/`, `/page/demo/`, and `/page/photos/`) open those same sections. Previous section paths, their `.html` forms, and the former homepage anchors still work.
+Pushing only to `page` updates the older [project address](https://d0ng231.github.io/page/) through GitHub Actions. Pull requests run checks without deployment. Both addresses use the root homepage as the canonical URL.
+
+The main navigation links to `#work`, `#demo`, and `#photos`. The short paths `/work/`, `/demo/`, and `/photos/` open those same sections. The corresponding paths under `/page/`, their `.html` forms, and the former homepage anchors still work.
 
 Each project also has a direct link. Append `#meld`, `#overjet`, `#octa-svr`, `#gft`, or `#ddevenet` to the homepage URL. These links work without JavaScript.
 
-The build and preview share a list of publishable files and reject symbolic links. The homepage, redirects, and 404 page use a Content Security Policy that allows local scripts, styles, fonts, and images and blocks form submissions and background network requests. The release workflow pins its actions to commit SHAs. Only the deployment job can publish to Pages.
+The build and preview share a list of publishable files and reject symbolic links. The homepage, redirects, and 404 page use a Content Security Policy that allows local scripts, styles, fonts, and images and blocks form submissions and background network requests. The project site workflow pins its actions to commit SHAs and restricts Pages write access to its deployment job.

@@ -74,6 +74,17 @@ await test('Production site is complete, subpath-safe, and contains no private s
   t.after(() => rm(temporary, { recursive: true, force: true }));
   await build(output);
   const html = await readFile(join(output, 'index.html'), 'utf8');
+  const homepage = 'https://d0ng231.github.io/';
+  assert.ok(html.includes(`rel="canonical" href="${homepage}"`));
+  assert.ok(html.includes(`property="og:url" content="${homepage}"`));
+  assert.ok(html.includes(`property="og:image" content="${homepage}assets/design/social-card.png"`));
+  assert.doesNotMatch(html, /http-equiv="refresh"/i);
+  assert.ok((await readFile(join(output, 'robots.txt'), 'utf8')).includes('Sitemap: ' + homepage + 'sitemap.xml'));
+  assert.ok((await readFile(join(output, 'sitemap.xml'), 'utf8')).includes(`<loc>${homepage}</loc>`));
+  const notFound = await readFile(join(output, '404.html'), 'utf8');
+  for (const target of ['/', '/styles.css', '/theme.js']) {
+    assert.ok(notFound.includes(`="${target}"`), `404 needs a root link to ${target}`);
+  }
   for (const match of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
     const reference = match[1];
     if (/^(https?:|mailto:)/.test(reference)) continue;
@@ -105,18 +116,19 @@ await test('Production site is complete, subpath-safe, and contains no private s
     const body = html.match(new RegExp(`<section[^>]* id="${section}"[^>]*>([\\s\\S]*?)</section>`))[1];
     assert.ok(body.includes(`id="${oldId}" data-legacy-anchor`));
   }
-  const documents = [html, await readFile(join(output, '404.html'), 'utf8')];
+  const documents = [html, notFound];
   for (const [section, routes] of Object.entries(expectedLinks)) {
     assert.ok(ids.has(section));
     for (const route of routes) {
       for (const file of [route + '/index.html', route + '.html']) {
         const doc = await readFile(join(output, file), 'utf8');
-        const from = new URL(file, 'https://example.org/page/');
-        const expected = 'https://example.org/page/#' + section;
         const refresh = doc.match(/http-equiv="refresh" content="0;url=([^"]+)"/)[1];
         const fallback = doc.match(/<a href="([^"]+)"/)[1];
-        assert.equal(new URL(refresh, from).href, expected);
-        assert.equal(new URL(fallback, from).href, expected);
+        for (const base of [homepage, homepage + 'page/']) {
+          const from = new URL(file, base);
+          assert.equal(new URL(refresh, from).href, base + '#' + section);
+          assert.equal(new URL(fallback, from).href, base + '#' + section);
+        }
         documents.push(doc);
       }
     }

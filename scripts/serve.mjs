@@ -71,5 +71,5 @@ export function createSiteServer({ root = projectRoot } = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const server = createSiteServer({ root: process.argv.includes('--dist') ? resolve(projectRoot, 'dist') : projectRoot });
   const port = Number(process.env.PORT || 4173);
-  server.listen(port, '127.0.0.1', () => console.log(`Local: http://127.0.0.1:${port}/page/`));
+  server.listen(port, '127.0.0.1', () => console.log(`Local: http://127.0.0.1:${port}/`));
 }
