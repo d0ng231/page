@@ -319,14 +319,18 @@ function resetSwipe() {
   }
   swipe = null;
 }
-reduceMotion.addEventListener('change', resetSwipe);
+reduceMotion.addEventListener('change', () => {
+  // A media query can already match at pointerdown, before its change event.
+  if (swipe?.reduced !== reduceMotion.matches) resetSwipe();
+});
 lightbox.addEventListener('pointerdown', event => {
   if (swipe) releaseSwipe();
   if (activePhoto === null || event.pointerType !== 'touch' || !event.isPrimary ||
       !event.target.closest('.lightbox-stage') || event.clientX < 24 || event.clientX > innerWidth - 24 ||
       window.visualViewport?.scale > 1) return;
   swipe = {
-    id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, start: 0, offset: 0,
+    id: event.pointerId, x: event.clientX, y: event.clientY, reduced: reduceMotion.matches,
+    dragging: false, start: 0, offset: 0,
     width: Math.min(innerWidth, 560), lastX: event.clientX, time: event.timeStamp, velocity: 0,
   };
 });
@@ -421,6 +425,12 @@ function mountGalleryGlass() {
   };
 }
 
+// Keep the deformation under the finger, but refract the highlight toward
+// the visible counter. A mouse or a swipe across the photo tracks one to one.
+function touchingArrow(event) {
+  return event.pointerType === 'touch' && !!event.target.closest('button');
+}
+
 // Below the photograph there is nothing to refract. Composite two highlights
 // and the curved surface independently of the stationary arrows and text.
 function compactGlass(dock, surface) {
@@ -435,19 +445,19 @@ function compactGlass(dock, surface) {
     bounce?.cancel();
     surface.classList.remove('is-pulsing');
   }
-  function pull(amount, pressure = Math.abs(amount)) {
+  function pull(amount, pressure = Math.abs(amount), light = amount) {
     if (pressure) stopPulse();
     surface.classList.toggle('is-tracking', pressure > 0);
     surface.style.transform = pressure
-      ? `translateX(${amount * 2.5}px) scale(${1 + .024 * pressure}, ${1 + .104 * pressure})` : '';
-    if (pressure) glow.style.transform = `translateX(${amount * 73}px)`;
+      ? `translateX(${amount * 2}px) scale(${1 + .018 * pressure}, ${1 + .08 * pressure})` : '';
+    if (pressure) glow.style.transform = `translateX(${light * 73}px)`;
     glow.style.opacity = pressure ? String(Math.sqrt(pressure)) : '0';
   }
   function point(event) {
     if (!event.isPrimary) return;
     const box = dock.getBoundingClientRect();
-    const amount = (event.clientX - box.left) / box.width * 2 - 1;
-    pull(Math.max(-1, Math.min(1, amount)), event.buttons ? 1 : .4);
+    const amount = Math.max(-1, Math.min(1, (event.clientX - box.left) / box.width * 2 - 1));
+    pull(amount, event.buttons ? 1 : .4, touchingArrow(event) ? amount * .26 : amount);
   }
   dock.addEventListener('pointerdown', point, { signal });
   dock.addEventListener('pointermove', point, { signal });
@@ -460,19 +470,21 @@ function compactGlass(dock, surface) {
     pulse(step) {
       if (!surface.animate) return;
       const start = getComputedStyle(surface).transform;
+      const glint = getComputedStyle(glow);
+      const origin = Number(glint.opacity) > .1 ? glint.transform : `translateX(${step * 54}px)`;
       stopPulse();
       // Do not let a CSS release transition compete with the new animation.
       surface.classList.add('is-pulsing');
-      const timing = { duration: 410, easing: 'cubic-bezier(.23,.54,.32,1)' };
+      const timing = { duration: 370, easing: 'cubic-bezier(.23,.54,.32,1)' };
       wave = glow.animate([
-        { transform: `translateX(${step * 54}px)`, opacity: .78 },
+        { transform: origin, opacity: .78 },
         { opacity: .95, offset: .25 },
         { transform: `translateX(${-step * 64}px)`, opacity: 0 },
       ], timing);
       bounce = surface.animate([
         { transform: start },
-        { transform: 'scale(1.022,1.10)', offset: .35 },
-        { transform: 'scale(.998,.986)', offset: .8 },
+        { transform: 'scale(1.016,1.074)', offset: .32 },
+        { transform: 'scale(.999,.991)', offset: .78 },
         { transform: 'none' },
       ], timing);
       bounce.onfinish = () => surface.classList.remove('is-pulsing');
@@ -494,8 +506,8 @@ function photoGlass(dock, surface) {
   const margin = 12;
   let canvas, patch, lens, scene, backdrop, frame = 0, dirty = true;
   let target = .26, position = target, pressure = 0, velocity = 0;
-  let hovering = false, pressed = false, focused = false, pull = 0;
-  let lastTime = 0, started = performance.now(), direction = 1;
+  let hovering = false, pressed = false, focused = false, touch = false, pull = 0;
+  let lastTime = 0, started = -Infinity, direction = 1;
 
   function queue() {
     if (!frame && lightbox.open && !signal.aborted) frame = requestAnimationFrame(draw);
@@ -536,15 +548,26 @@ function photoGlass(dock, surface) {
         patch ??= document.createElement('canvas');
         scene ??= patch.getContext('2d');
         if (scene) {
-          if (patch.width !== w) patch.width = w;
-          if (patch.height !== h) patch.height = h;
-          scene.setTransform(scale, 0, 0, scale, 0, 0);
+          // Diffuse photograph detail under the counter without softening the
+          // glass silhouette, rim or text. Only resample when the photo moves.
+          const pw = Math.ceil(w / scale / 2), ph = Math.ceil(h / scale / 2);
+          if (patch.width !== pw) patch.width = pw;
+          if (patch.height !== ph) patch.height = ph;
+          scene.setTransform(pw * scale / w, 0, 0, ph * scale / h, 0, 0);
+          scene.imageSmoothingQuality = 'medium';
           scene.fillStyle = backdrop;
           scene.fillRect(0, 0, w / scale, h / scale);
           const fit = Math.min(rect.width / largeImage.naturalWidth, rect.height / largeImage.naturalHeight);
           const width = largeImage.naturalWidth * fit, height = largeImage.naturalHeight * fit;
           scene.drawImage(largeImage, rect.left - b.left + margin + (rect.width - width) / 2,
             rect.top - b.top + margin + (rect.height - height) / 2, width, height);
+          if ('filter' in scene) {
+            scene.save();
+            scene.resetTransform();
+            scene.filter = 'blur(2px)';
+            scene.drawImage(patch, 0, 0);
+            scene.restore();
+          }
           backdrop = patch;
         }
       }
@@ -554,7 +577,7 @@ function photoGlass(dock, surface) {
     // A damped spring makes a held press swell locally and relax when released.
     const dt = Math.min(32, Math.max(0, now - lastTime));
     lastTime = now;
-    const goal = pressed ? 1.55 : pull ? Math.abs(pull) * 1.3 : hovering || focused ? .85 : 0;
+    const goal = pressed ? 1.35 : pull ? Math.abs(pull) * 1.2 : hovering || focused ? .8 : 0;
     if (hovering || pressed || pull) position = target;
     else position += (target - position) * (1 - Math.exp(-dt / 45));
     for (let left = dt; left > 0; left -= 8) {
@@ -564,12 +587,12 @@ function photoGlass(dock, surface) {
     }
     const moving = Math.abs(pressure - goal) > .002 || Math.abs(velocity) > .035 || Math.abs(position - target) > .001;
     if (!moving) { pressure = goal; velocity = 0; position = target; }
-    const t = Math.max(0, Math.min(1, (now - started) / 460));
+    const t = Math.max(0, Math.min(1, (now - started) / 400));
     const travel = .5 + direction * .45 * Math.cos(t * Math.PI);
     const wave = t < 1 ? Math.sin(t * Math.PI) ** 1.3 : 0;
     lens.setTransform(scale, 0, 0, scale, margin * scale, margin * scale);
     lens.clearRect(-margin, -margin, w / scale, h / scale);
-    paintLens(lens, backdrop, b.width, b.height, margin, position, pressure, travel, wave);
+    paintLens(lens, backdrop, b.width, b.height, margin, position, pressure, travel, wave, touch);
     if (moving || t < 1 || settlePhoto?.playState === 'running') queue();
   }
 
@@ -578,10 +601,13 @@ function photoGlass(dock, surface) {
     if (pressed) started = -Infinity;
     const b = dock.getBoundingClientRect();
     target = Math.max(.08, Math.min(.92, (event.clientX - b.left) / b.width));
+    touch = touchingArrow(event);
     hovering = event.pointerType !== 'touch';
     queue();
   }
   function relax() {
+    // Time spent holding still is not part of the return spring.
+    if (!frame) lastTime = performance.now();
     if (!pressed && !hovering) {
       target = focused ? (document.activeElement.matches('.photo-prev') ? .14 : .86) : .26;
     }
@@ -612,6 +638,7 @@ function photoGlass(dock, surface) {
     pull(amount) {
       pull = amount;
       if (amount) {
+        touch = false;
         target = .5 + .39 * amount;
         started = -Infinity;
         queue();
@@ -628,14 +655,14 @@ function photoGlass(dock, surface) {
 }
 
 // Follow the same curved profile for the silhouette, refracted photo and moving reflections.
-function paintLens(ctx, backdrop, width, height, margin, position, pressure, travel, wave) {
+function paintLens(ctx, backdrop, width, height, margin, position, pressure, travel, wave, touch) {
   const half = height / 2, span = width - height;
   const pointer = width * position, crest = width * travel;
   const bulge = (x, center) => Math.exp(-(((x - center) / 34) ** 2));
   const radii = [];
   for (let i = 0; i <= 20; i++) {
     const x = half + span * i / 20;
-    radii.push(half + pressure * (.65 + 2.8 * bulge(x, pointer)) + wave * (1 + 3.8 * bulge(x, crest)));
+    radii.push(half + pressure * (.55 + 2.2 * bulge(x, pointer)) + wave * (.8 + 3 * bulge(x, crest)));
   }
   function contour(inset) {
     const path = new Path2D();
@@ -654,6 +681,10 @@ function paintLens(ctx, backdrop, width, height, margin, position, pressure, tra
   ctx.shadowOffsetY = 3;
   ctx.fillStyle = flat ? backdrop : '#131517';
   ctx.fill(outline);
+  ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = '#0009';
+  ctx.lineWidth = 2.4;
+  ctx.stroke(outline);
   ctx.restore();
 
   // Reuse a small, cached piece of the image. Bending increases at the rim and under pressure.
@@ -684,26 +715,30 @@ function paintLens(ctx, backdrop, width, height, margin, position, pressure, tra
     ctx.fillStyle = glow;
     ctx.fill(outline);
   }
-  highlight(pointer, -6, 43, .085 + pressure * .16);
+  // Let the reflected light return with the spring, not in one frame on lift.
+  const compression = touch ? Math.min(1, Math.max(0, pressure)) : 0;
+  const glint = pointer + (width / 2 - pointer) * .74 * compression;
+  highlight(glint, -6, 43, .085 + pressure * .16);
   if (wave) highlight(crest, 2, 32, wave * .23);
   ctx.restore();
   const rim = ctx.createLinearGradient(0, 0, 0, height);
-  rim.addColorStop(0, '#ffffff90');
-  rim.addColorStop(.47, '#d7e2ec40');
-  rim.addColorStop(1, '#edf4fa68');
+  rim.addColorStop(0, '#ffffff75');
+  rim.addColorStop(.47, '#d7e2ec38');
+  rim.addColorStop(1, '#edf4fa54');
   ctx.lineWidth = 1;
   ctx.strokeStyle = rim;
   ctx.stroke(outline);
   function reflection(x, y, strength) {
-    const shine = ctx.createRadialGradient(x, y, 0, x, y, 34);
+    const shine = ctx.createRadialGradient(x, y, 0, x, y, 27);
     shine.addColorStop(0, 'rgba(255,255,255,' + strength + ')');
     shine.addColorStop(1, 'rgba(224,242,255,0)');
     ctx.strokeStyle = shine;
     ctx.lineWidth = 1.5;
     ctx.stroke(outline);
   }
-  reflection(focus, -3, .55 + Math.min(1, wave + pressure) * .45);
-  reflection(width - focus, height + 3, .24 + Math.min(1, wave + pressure) * .5);
+  const shine = glint + (crest - glint) * wave;
+  reflection(shine, -3, .72 + Math.min(1, wave + pressure) * .28);
+  reflection(width - shine, height + 3, .24 + Math.min(1, wave + pressure) * .5);
 }
 
 function followLegacyAnchor() {

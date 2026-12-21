@@ -26,6 +26,10 @@
     const lens = document.createElement('span');
     lens.className = 'link-lens';
     lens.setAttribute('aria-hidden', 'true');
+    const preview = document.createElement('span');
+    preview.className = 'touch-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    let previewDelay;
     const center = spring(), depth = spring(), strain = spring();
     let items, active, focused, press, sample, frame, last = 0, tapUntil = 0, dragged = false;
     let position = 0;
@@ -38,6 +42,40 @@
           width: b.width, box: b };
       });
     }
+    // The header has no space above it. Use its empty leading edge instead.
+    // Elsewhere keep a full fingertip between the magnified label and contact.
+    function hidePreview() {
+      clearTimeout(previewDelay);
+      preview.removeAttribute('data-contact');
+      preview.removeAttribute('data-visible');
+    }
+    function previewTouch(item, point) {
+      if (!item || !point || !press?.touch) return hidePreview();
+      if (nav) {
+        const fraction = clamp((point.x - items[0].x) / (items.at(-1).x - items[0].x), 0, 1);
+        row.style.setProperty('--touch-x', point.x + 'px');
+        preview.style.setProperty('--shift', (fraction - .5) * 22 + 'px');
+        preview.style.setProperty('--lift', Math.max(0, 20 - item.box.top - item.box.height / 2) + 'px');
+        preview.style.setProperty('--shine', (22 + fraction * 56) + '%');
+      } else {
+        const { left, width, top } = item.box;
+        const mid = left + width / 2;
+        preview.style.left = item.x + clamp(mid, 49, innerWidth - 49) - mid + 'px';
+        const below = top < 76;
+        preview.classList.toggle('below', below);
+        preview.style.setProperty('--lift', (below ? 60 + Math.max(0, point.dy) : -60 + Math.min(0, point.dy)) + 'px');
+      }
+      if (item !== active || !preview.isConnected) preview.textContent = item.link.firstChild.textContent.trim();
+      if (!preview.isConnected) row.append(preview);
+      // Never flash a label while the user is starting a vertical scroll.
+      if (dragged) {
+        clearTimeout(previewDelay);
+        preview.setAttribute('data-visible', '');
+      } else if (!preview.hasAttribute('data-contact')) {
+        previewDelay = setTimeout(() => preview.setAttribute('data-visible', ''), 110);
+      }
+      preview.setAttribute('data-contact', '');
+    }
     function reset() {
       cancelAnimationFrame(frame);
       active?.link.classList.remove('is-lit');
@@ -45,6 +83,9 @@
       active = focused = press = sample = items = null;
       depth.set(0); strain.set(0);
       lens.remove();
+      hidePreview();
+      preview.remove();
+      if (nav) row.style.removeProperty('--touch-x');
       row.classList.remove('has-lens');
     }
     function queue() {
@@ -58,9 +99,9 @@
       const dt = Math.min(.064, (now - last) / 1000);
       last = now;
       const held = now < tapUntil;
-      const target = press ? 1.21 : active || held ? 1 : 0;
+      const target = active ? (press ? 1.17 : 1) : held ? 1 : 0;
       const lift = depth.step(target, dt, 26, 22);
-      if (!target && lift < .012) { reset(); return; }
+      if (!target && !press && lift < .012) { reset(); return; }
 
       // The cursor owns the contact point. Only the rim trails the motion.
       const age = sample ? now - sample.time : Infinity;
@@ -85,6 +126,7 @@
     }
     function select(item, point = null) {
       if (plain.matches) return;
+      if (press?.touch || preview.isConnected) previewTouch(item, point);
       if (nav && item !== active) {
         active?.link.classList.remove('is-lit');
         item?.link.classList.add('is-lit');
@@ -120,6 +162,7 @@
         if (event.pointerType !== 'touch') row.setPointerCapture(event.pointerId);
       }
       if (px < first.box.left || px > end.box.right || py < first.box.top || py > first.box.bottom) {
+        tapUntil = 0;
         if (sample || active !== focused) select(focused);
         return;
       }
@@ -127,7 +170,14 @@
       const right = items.find(i => i.x >= raw) || end;
       const left = items[Math.max(0, items.indexOf(right) - 1)];
       const u = clamp((raw - left.x) / (right.x - left.x || 1), 0, 1);
-      const item = u < .5 ? left : right;
+      // Interpolate the glass, never the hit boundary between unequal links.
+      let item = u < .5 ? left : right;
+      if (dragged) item = items.find(i => px < i.box.right) || end;
+      else if (press?.touch) item = press.origin;
+      if (press?.touch && !nav && (px < item.box.left || px > item.box.right)) {
+        select(null);
+        return;
+      }
       const width = left.width + (right.width - left.width) * u * u * (3 - 2 * u);
       const edge = clamp(raw, first.x, end.x);
       const x = edge + 5 * Math.tanh((raw - edge) / 18);
@@ -146,9 +196,11 @@
       if (!event.isPrimary) return;
       dragged = false;
       if (plain.matches || event.button || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
-      if (!event.target.closest('a')) return;
+      const link = event.target.closest('a');
+      if (!link) return;
       measure();
-      press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY,
+        touch: event.pointerType === 'touch', origin: items.find(item => item.link === link) };
       tapUntil = performance.now() + 75;
       point(event);
     });
@@ -156,6 +208,7 @@
       if (press?.id !== event.pointerId) return;
       point(event);
       const link = sample && active?.link;
+      if (nav && press.touch && !link) dragged = true;
       press = null;
       if (event.pointerType === 'touch' || dragged) select(focused);
       else queue();
@@ -163,6 +216,12 @@
     });
     if (nav) {
       // A horizontal scrub commits once, on release inside this row only.
+      window.addEventListener('pointerdown', event => {
+        if (press?.touch && event.pointerType === 'touch' && !event.isPrimary) {
+          dragged = true;
+          reset();
+        }
+      }, true);
       window.addEventListener('keydown', event => {
         if (press && event.key === 'Escape') {
           dragged = true;
@@ -174,11 +233,13 @@
         if (dragged && event.isTrusted && event.detail) event.preventDefault();
       }, true);
     }
-    row.addEventListener('pointerleave', () => {
+    row.addEventListener('pointerleave', event => {
+      if (!event.isPrimary) return;
       if (!dragged) press = null;
       if (!press) { items = null; select(focused); }
     });
     row.addEventListener('pointercancel', reset);
+    row.addEventListener('contextmenu', reset);
     row.addEventListener('lostpointercapture', event => {
       if (press?.id === event.pointerId && !row.hasPointerCapture(event.pointerId)) reset();
     });
@@ -204,10 +265,12 @@
   }
   document.querySelectorAll('.site-header nav, .intro-links, .work-meta .links').forEach(connectRow);
   function connectControl(control) {
-    let release;
+    let release, touchId;
     function reflect(event) {
-      if (plain.matches) return;
+      if (plain.matches || !event.isPrimary || (event.pointerType === 'touch' && event.pointerId !== touchId)) return;
       const box = control.getBoundingClientRect();
+      if (event.pointerType === 'touch' && (event.clientX < box.left - 10 || event.clientX > box.right + 10 ||
+          event.clientY < box.top - 10 || event.clientY > box.bottom + 10)) return clear();
       const ratio = clamp((event.clientX - box.left) / box.width, 0, 1);
       const height = clamp((event.clientY - box.top) / box.height, 0, 1);
       control.style.setProperty('--shine', (15 + ratio * 70) + '%');
@@ -215,6 +278,7 @@
     }
     function clear() {
       clearTimeout(release);
+      touchId = null;
       control.removeAttribute('data-pressed');
       control.style.removeProperty('--shine');
       control.style.removeProperty('--glance');
@@ -222,18 +286,29 @@
     control.addEventListener('pointermove', reflect);
     control.addEventListener('pointerdown', event => {
       if (plain.matches || !event.isPrimary || event.button) return;
+      if (event.pointerType === 'touch') {
+        clearTimeout(release);
+        touchId = event.pointerId;
+        control.setAttribute('data-pressed', '');
+      }
       reflect(event);
-      if (event.pointerType !== 'touch') return;
-      // Keep quick taps visible without delaying navigation or the native click.
-      control.setAttribute('data-pressed', '');
+    });
+    control.addEventListener('pointerup', event => {
+      if (touchId !== event.pointerId) return;
+      touchId = null;
+      // Hold through a long press and let even a quick tap finish catching the light.
       clearTimeout(release);
-      release = setTimeout(clear, 150);
+      release = setTimeout(clear, 85);
     });
     control.addEventListener('pointercancel', clear);
+    control.addEventListener('lostpointercapture', event => { if (event.pointerId === touchId) clear(); });
+    control.addEventListener('contextmenu', clear);
+    window.addEventListener('blur', clear);
+    plain.addEventListener('change', clear);
     control.addEventListener('pointerleave', event => {
       if (event.pointerType !== 'touch') clear();
     });
   }
-  document.querySelectorAll('.theme-toggle, .demo-link, .more-background > summary, .gallery-summary, .back-top')
+  document.querySelectorAll('.theme-toggle, .lightbox-close, .demo-link, .more-background > summary, .gallery-summary, .back-top')
     .forEach(connectControl);
 })();
