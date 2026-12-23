@@ -25,6 +25,8 @@ const galleryDetails = document.querySelector('.viewer-caption small');
 const portrait = document.querySelector('.portrait-link');
 let activePhoto = null;
 let opener = null;
+let byPointer = false;
+let returning = false;
 let imageRequest = 0;
 let fullImage;
 let glass;
@@ -65,13 +67,15 @@ function loadPhoto(link, name, metadata = '', entry) {
   imageFrame.setAttribute('aria-busy', String(!previewReady));
   function setCaption(status = '') {
     const details = [metadata, status].filter(Boolean).join(' · ');
-    const caption = details ? name + ' · ' + details : name;
-    if (title.textContent === caption) return;
-    title.textContent = caption;
+    let caption = details ? name + ' · ' + details : name;
     if (activePhoto !== null && galleryName) {
       galleryName.textContent = name;
       galleryDetails.textContent = details;
+      // Screen readers hear each photograph once, with its place in the set and its description.
+      caption = status && status !== 'Loading…' ? `${name}. ${status}` :
+        [name, metadata, `${activePhoto + 1} of ${photos.length}`, thumbnail.alt].filter(Boolean).join('. ');
     }
+    if (title.textContent !== caption) title.textContent = caption;
   }
   setCaption(previewReady ? '' : 'Loading…');
 
@@ -146,10 +150,47 @@ function openPhoto(event, index) {
   if (index === null) showPortrait();
   else showGalleryPhoto(index);
   lightbox.showModal();
+  // Safari would draw the keyboard ring around Close even after a click or tap.
+  // The first Tab still goes there.
+  byPointer = Boolean(event.pointerType ?? event.detail);
+  if (byPointer) lightbox.focus();
   if (index !== null && lightbox.hasAttribute('data-gallery-nav')) glass = mountGalleryGlass();
+  if (!history.state?.viewer) addViewerEntry();
 }
+document.addEventListener('keydown', () => { byPointer = false; });
+function focusOpener() {
+  // Without the option Safari would draw the keyboard ring around the photograph after a tap and Back.
+  opener?.focus({ preventScroll: true, focusVisible: byPointer ? false : undefined });
+}
+// The Back button or gesture closes the photograph instead of leaving the page.
+// The browser must not scroll on that step, because the page behind hasn't moved.
+// It may again as soon as the reader follows a link on the page, reloads or leaves.
+function addViewerEntry() {
+  history.scrollRestoration = 'manual';
+  history.pushState({ viewer: true }, '');
+}
+// After a reload no photograph is open any more.
+if (history.state?.viewer) history.replaceState(null, '');
+history.scrollRestoration = 'auto';
+window.addEventListener('pagehide', () => { history.scrollRestoration = 'auto'; });
+document.addEventListener('click', event => {
+  if (event.target.closest('a[href^="#"]')) history.scrollRestoration = 'auto';
+});
+window.addEventListener('popstate', () => {
+  if (history.state?.viewer) return;
+  const own = returning;
+  returning = false;
+  if (!own) lightbox.close();
+  else if (lightbox.open) addViewerEntry(); // Another photograph was opened in the meantime.
+  else focusOpener(); // An address with a fragment takes the focus away.
+});
 portrait.addEventListener('click', event => openPhoto(event, null));
 photos.forEach((photo, index) => photo.addEventListener('click', event => openPhoto(event, index)));
+// A held Enter key repeats. It would open and close a photograph, or flash the theme, until it is released.
+document.addEventListener('keydown', event => {
+  if (event.repeat && event.key === 'Enter' &&
+      event.target.closest('.photo a, .portrait-link, .lightbox-close, .theme-toggle, summary')) event.preventDefault();
+});
 
 // Keep the native disclosure if automatic loading isn't available.
 function enablePhotoStream() {
@@ -162,6 +203,7 @@ function enablePhotoStream() {
 
   const initial = gallery.childElementCount;
   const batchSize = 12;
+  let width = gallery.clientWidth, middle, placed;
   function layout() {
     const columns = Number(getComputedStyle(gallery).getPropertyValue('--columns'));
     const bottoms = Array(columns).fill(0);
@@ -177,7 +219,30 @@ function enablePhotoStream() {
       card.style.marginTop = bottoms[column] + 'px';
       bottoms[column] += heights[index] + gap;
     });
+    if (width === gallery.clientWidth) return;
+    width = gallery.clientWidth;
+    if (!middle) return;
+    const box = middle.card.getBoundingClientRect();
+    window.scrollBy({ top: box.top + box.height * middle.at - innerHeight / 2, behavior: 'instant' });
+    placed = scrollY;
   }
+
+  // Remember the photograph in the middle of the window, so that turning the
+  // phone or resizing the window doesn't lose the place.
+  window.addEventListener('scroll', () => {
+    // Only the reader's own scrolling counts. Measuring again after the move above adds up its rounding.
+    if (width !== gallery.clientWidth || Math.abs(scrollY - placed) < 2) return;
+    middle = placed = undefined;
+    for (const card of gallery.children) {
+      const { top, height } = card.getBoundingClientRect(), at = (innerHeight / 2 - top) / height;
+      if (at > -.1 && at < 1.1) { middle = { card, at }; break; } // The gap below a card counts too.
+    }
+  }, { passive: true });
+
+  // The printed page holds six photographs only. Come back to the same place on screen.
+  let printedFrom;
+  window.addEventListener('beforeprint', () => { printedFrom = scrollY; });
+  window.addEventListener('afterprint', () => window.scrollTo({ top: printedFrom, behavior: 'instant' }));
 
   // Recalculate if the column count or a caption's line breaks change.
   const sizes = new ResizeObserver(layout);
@@ -203,30 +268,46 @@ function enablePhotoStream() {
   gallery.addEventListener('focusin', event => {
     if (more.childElementCount && gallery.lastElementChild.contains(event.target)) append();
   });
+  // From the end of the page, load the rest first. Otherwise each batch pushes the focused link away.
+  document.querySelector('footer').addEventListener('focusin', event => {
+    if (!more.childElementCount || !event.target.matches(':focus-visible')) return;
+    append(more.childElementCount);
+    event.target.scrollIntoView({ block: 'center', behavior: 'instant' });
+  });
 
-  // A fresh #photos link starts at the top. On reload, restore the visible
-  // photograph after the browser has followed the fragment.
-  const key = 'matt-photo-position';
+  // A fresh #photos link starts at the top. On reload, or when the browser goes
+  // back to a page it no longer holds in memory, restore the visible photograph
+  // after the browser has followed the fragment.
+  // Each entry of the tab's history keeps its own place.
+  const key = () => 'matt-photo-position' + (window.navigation?.currentEntry?.key ?? '');
   window.addEventListener('pagehide', () => {
     const index = [...gallery.children].findIndex(card => card.getBoundingClientRect().bottom > 0);
     try {
-      if (index <= 0) return sessionStorage.removeItem(key);
-      const top = gallery.children[index].getBoundingClientRect().top;
-      sessionStorage.setItem(key, JSON.stringify({ index, top, count: gallery.childElementCount }));
+      const top = gallery.children[index]?.getBoundingClientRect().top;
+      if (!(top < innerHeight)) return sessionStorage.removeItem(key());
+      sessionStorage.setItem(key(), JSON.stringify({ index, top, count: gallery.childElementCount }));
     } catch { /* Browsing still works with storage disabled. */ }
   });
-  if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return;
+  if (!['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type)) return;
   let saved;
-  try { saved = JSON.parse(sessionStorage.getItem(key)); } catch { return; }
+  try { saved = JSON.parse(sessionStorage.getItem(key())); } catch { return; }
   if (!Number.isInteger(saved?.index) || saved.index < 0 || !Number.isFinite(saved.top) ||
-      !Number.isInteger(saved.count) || saved.count <= initial || saved.index >= saved.count) return;
+      !Number.isInteger(saved.count) || saved.count < initial || saved.index >= saved.count) return;
   append(saved.count - initial);
   const card = gallery.children[saved.index];
+  // A reader who scrolls before the page has finished loading keeps the new place.
+  let moved = false;
+  for (const type of ['wheel', 'touchmove', 'keydown', 'mousedown']) {
+    window.addEventListener(type, () => { moved = true; }, { once: true, passive: true });
+  }
   if (card) window.addEventListener('pageshow', () => requestAnimationFrame(() => {
-    window.scrollBy({ top: card.getBoundingClientRect().top - saved.top, behavior: 'instant' });
+    if (!moved) window.scrollBy({ top: card.getBoundingClientRect().top - saved.top, behavior: 'instant' });
   }), { once: true });
 }
-enablePhotoStream();
+// Safari can run deferred scripts before the stylesheet has arrived.
+const stylesheet = document.querySelector('link[rel="stylesheet"]');
+if (stylesheet.sheet) enablePhotoStream();
+else stylesheet.addEventListener('load', enablePhotoStream, { once: true });
 
 document.querySelector('.lightbox-close').addEventListener('click', () => lightbox.close());
 // During a swipe the two photographs travel as a single strip. Never fetch an
@@ -275,8 +356,9 @@ function turnPhoto(direction, velocity = 0) {
 }
 document.querySelector('.photo-prev').addEventListener('click', () => turnPhoto(-1));
 document.querySelector('.photo-next').addEventListener('click', () => turnPhoto(1));
-lightbox.addEventListener('keydown', event => {
-  if (activePhoto === null || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+// Safari's Tab key can take the focus out of the viewer, so listen on the whole page.
+document.addEventListener('keydown', event => {
+  if (!lightbox.open || activePhoto === null || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     turnPhoto(event.key === 'ArrowLeft' ? -1 : 1);
@@ -397,7 +479,11 @@ lightbox.addEventListener('close', () => {
   resetSwipe();
   cancelFullImage();
   imageRequest++;
-  opener?.focus({ preventScroll: true });
+  focusOpener();
+  if (history.state?.viewer && !returning) {
+    returning = true;
+    history.back();
+  }
 });
 
 // The controls and their hit areas stay still. Only the shared glass surface deforms.
@@ -504,7 +590,7 @@ function photoGlass(dock, surface) {
   const events = new AbortController();
   const { signal } = events;
   const margin = 12;
-  let canvas, patch, lens, scene, backdrop, frame = 0, dirty = true;
+  let canvas, patch, lens, scene, small, backdrop, frame = 0, dirty = true;
   let target = .26, position = target, pressure = 0, velocity = 0;
   let hovering = false, pressed = false, focused = false, touch = false, pull = 0;
   let lastTime = 0, started = -Infinity, direction = 1;
@@ -561,13 +647,21 @@ function photoGlass(dock, surface) {
           const width = largeImage.naturalWidth * fit, height = largeImage.naturalHeight * fit;
           scene.drawImage(largeImage, rect.left - b.left + margin + (rect.width - width) / 2,
             rect.top - b.top + margin + (rect.height - height) / 2, width, height);
+          scene.save();
+          scene.resetTransform();
           if ('filter' in scene) {
-            scene.save();
-            scene.resetTransform();
             scene.filter = 'blur(2px)';
             scene.drawImage(patch, 0, 0);
-            scene.restore();
+          } else {
+            // Safari has no canvas filters. Shrinking and enlarging spreads the detail as far.
+            small ??= document.createElement('canvas').getContext('2d');
+            small.canvas.width = Math.ceil(pw / 4);
+            small.canvas.height = Math.ceil(ph / 4);
+            small.imageSmoothingQuality = scene.imageSmoothingQuality = 'high';
+            small.drawImage(patch, 0, 0, small.canvas.width, small.canvas.height);
+            scene.drawImage(small.canvas, 0, 0, pw, ph);
           }
+          scene.restore();
           backdrop = patch;
         }
       }
@@ -742,6 +836,7 @@ function paintLens(ctx, backdrop, width, height, margin, position, pressure, tra
 }
 
 function followLegacyAnchor() {
+  if (!location.hash) return;
   const anchor = document.getElementById(location.hash.slice(1));
   if (anchor?.hasAttribute('data-legacy-anchor')) {
     location.replace('#' + anchor.closest('section').id);

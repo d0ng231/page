@@ -32,13 +32,16 @@
     let previewDelay;
     const center = spring(), depth = spring(), strain = spring();
     let items, active, focused, press, sample, frame, last = 0, tapUntil = 0, dragged = false;
-    let position = 0;
+    let position = 0, start = 0, trace;
 
     function measure() {
       const host = row.getBoundingClientRect();
+      start = host.left;
       items = links.map(link => {
-        const b = link.getBoundingClientRect();
-        return { link, x: b.left - host.left + b.width / 2, y: b.top - host.top + b.height / 2,
+        const b = link.getBoundingClientRect(), { paddingLeft, paddingRight } = getComputedStyle(link);
+        // Centre on the words. On phones some links borrow touch area on one side only.
+        const shift = (parseFloat(paddingLeft) - parseFloat(paddingRight)) / 2;
+        return { link, x: b.left - host.left + b.width / 2 + shift, y: b.top - host.top + b.height / 2,
           width: b.width, box: b };
       });
     }
@@ -80,7 +83,7 @@
       cancelAnimationFrame(frame);
       active?.link.classList.remove('is-lit');
       frame = last = tapUntil = 0;
-      active = focused = press = sample = items = null;
+      active = focused = press = sample = items = trace = null;
       depth.set(0); strain.set(0);
       lens.remove();
       hidePreview();
@@ -115,12 +118,14 @@
       const zoom = .8 + .2 * lift;
       const sx = zoom * (1 + stretch);
       const sy = (.74 + .26 * lift) / (1 + .85 * stretch);
-      const offsetY = sample ? sample.dy * (press ? .18 : .09) : 0;
-      const light = sample ? .5 + (sample.raw - x) / (sample.width * sx) : .32;
+      // Hold the last light and offset while the glass fades, and ease them with the press.
+      if (sample) trace = { dy: sample.dy, y: sample.dy * (.09 + .53 * Math.max(0, lift - 1)),
+        light: .5 + (sample.raw - x) / (sample.width * sx) };
+      else if (active || !trace) trace = { dy: 0, y: 0, light: .32 };
       lens.style.opacity = clamp(lift, 0, 1);
-      lens.style.transform = `translate3d(${x}px,${offsetY}px,0) translate(-50%, -50%) scale(${sx},${sy})`;
-      lens.style.setProperty('--shine', clamp(light + .16 * shear, .08, .92) * 100 + '%');
-      lens.style.setProperty('--glance', (sample?.dy ?? 0) * .7 + '%');
+      lens.style.transform = `translate3d(${x}px,${trace.y}px,0) translate(-50%, -50%) scale(${sx},${sy})`;
+      lens.style.setProperty('--shine', clamp(trace.light + .16 * shear, .08, .92) * 100 + '%');
+      lens.style.setProperty('--glance', trace.dy * .7 + '%');
       if (held || (direct && !press) || lift !== target || (active && !direct && x !== goal) ||
           Math.abs(flow) > .001 || Math.abs(shear) > .001) queue();
     }
@@ -166,14 +171,12 @@
         if (sample || active !== focused) select(focused);
         return;
       }
-      const raw = px - first.box.left + first.x - first.box.width / 2;
+      const raw = px - start;
       const right = items.find(i => i.x >= raw) || end;
       const left = items[Math.max(0, items.indexOf(right) - 1)];
       const u = clamp((raw - left.x) / (right.x - left.x || 1), 0, 1);
       // Interpolate the glass, never the hit boundary between unequal links.
-      let item = u < .5 ? left : right;
-      if (dragged) item = items.find(i => px < i.box.right) || end;
-      else if (press?.touch) item = press.origin;
+      const item = press?.touch && !dragged ? press.origin : items.find(i => px < i.box.right) || end;
       if (press?.touch && !nav && (px < item.box.left || px > item.box.right)) {
         select(null);
         return;
@@ -184,8 +187,11 @@
       const time = performance.now();
       const elapsed = sample ? time - sample.time : Infinity;
       const flow = elapsed < 85 ? Math.tanh((x - sample.x) / Math.max(5, elapsed) / .82) : 0;
-      // Resume from the resting position without a jump on a one-pixel move.
-      const bias = sample && !press ? (position - sample.x) * Math.exp(-Math.abs(x - sample.x) / 9) : 0;
+      // A press rests on its label. A move or drag resumes from there without a jump.
+      const rest = item.x + 4 * Math.tanh((raw - item.x) / 14) - x;
+      const bias = press && !dragged && (press.touch || !sample) ? rest
+        : sample ? (position - sample.x) * Math.exp(-Math.abs(x - sample.x) / 9)
+        : lens.isConnected ? position - x : 0;
       select(item, { raw, x, width, time, flow, bias, dy: py - item.box.top - item.box.height / 2 });
     }
     row.addEventListener('pointerenter', event => {
@@ -230,7 +236,8 @@
       });
       row.addEventListener('dragstart', event => { if (press) event.preventDefault(); });
       row.addEventListener('click', event => {
-        if (dragged && event.isTrusted && event.detail) event.preventDefault();
+        // Firefox reports a click count for Enter too, but no pointer type.
+        if (dragged && event.isTrusted && (event.pointerType ?? event.detail)) event.preventDefault();
       }, true);
     }
     row.addEventListener('pointerleave', event => {
@@ -239,7 +246,7 @@
       if (!press) { items = null; select(focused); }
     });
     row.addEventListener('pointercancel', reset);
-    row.addEventListener('contextmenu', reset);
+    row.addEventListener('contextmenu', () => { if (press) reset(); });
     row.addEventListener('lostpointercapture', event => {
       if (press?.id === event.pointerId && !row.hasPointerCapture(event.pointerId)) reset();
     });
@@ -254,6 +261,8 @@
       if (!sample) select(null);
     });
     window.addEventListener('blur', reset);
+    // The row moves under a resting pointer. Measure again on its next move.
+    window.addEventListener('scroll', () => { if (!press) items = null; }, { passive: true });
     window.addEventListener('resize', () => {
       reset();
       if (row.querySelector(':focus-visible')) focus(document.activeElement);
@@ -280,8 +289,6 @@
       clearTimeout(release);
       touchId = null;
       control.removeAttribute('data-pressed');
-      control.style.removeProperty('--shine');
-      control.style.removeProperty('--glance');
     }
     control.addEventListener('pointermove', reflect);
     control.addEventListener('pointerdown', event => {

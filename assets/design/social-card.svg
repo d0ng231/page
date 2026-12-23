@@ -1,11 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="card-title">
   <title id="card-title">Matt Li · Cornell Tech and Weill Cornell Medicine</title>
-  <rect width="1200" height="630" fill="#0d0e0f"/>
-  <g font-family="Arial, Helvetica, sans-serif">
-    <text x="78" y="285" fill="#ecece8" font-size="103" letter-spacing="-5">Matt Li</text>
-    <text x="84" y="348" fill="#ecece8" font-size="30">PhD researcher</text>
-    <text x="84" y="395" fill="#adaeab" font-size="26">Cornell Tech &amp; Weill Cornell Medicine</text>
+  <style>
+    @font-face { font-family: Manrope; src: url(manrope-latin.woff2) format("woff2"); font-weight: 200 800; }
+  </style>
+  <rect width="1200" height="630" fill="#080808"/>
+  <g font-family="Manrope, Arial, Helvetica, sans-serif" fill="#ecece8">
+    <text x="78.4" y="299" font-size="112" font-weight="520" letter-spacing="-5.376" word-spacing="4.48" font-feature-settings="&quot;liga&quot; 1">Matt Li</text>
+    <text x="84" y="365" font-size="30">PhD researcher</text>
+    <text x="84" y="411" font-size="26" fill="#a4a5a2">Cornell Tech &amp; Weill Cornell Medicine</text>
   </g>
-  <rect x="678" y="165" width="450" height="300" fill="#18191a" stroke="#373839"/>
-  <image x="688" y="175" width="430" height="280" href="../photos/matt-in-the-forest-small.jpg" preserveAspectRatio="xMidYMid meet"/>
+  <rect x="666.5" y="163.5" width="449" height="303" fill="none" stroke="#2b2c2d"/>
+  <image x="674" y="171" width="434" height="288" href="../photos/matt-in-the-forest-1080.jpg" preserveAspectRatio="xMidYMid slice"/>
 </svg>

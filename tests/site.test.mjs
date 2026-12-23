@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { access, appendFile, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, appendFile, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { Script } from 'node:vm';
 import { build } from '../scripts/build.mjs';
 import { createSiteServer } from '../scripts/serve.mjs';
 
@@ -11,7 +12,7 @@ await test('Selected work has stable project links and consistent ICLR listings'
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const projects = new Map([...html.matchAll(/<article\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)]
     .map(([, id, body]) => [id, body]));
-  for (const id of ['meld', 'overjet', 'octa-svr', 'gft', 'ddevenet']) {
+  for (const id of ['meld', 'overjet', 'octa-svr', 'adaopd', 'gft', 'ddevenet']) {
     assert.ok(projects.has(id), `Missing project link #${id}`);
   }
   for (const [id, name] of [['meld', 'MELD'], ['overjet', 'Overjet-1']]) {
@@ -48,6 +49,14 @@ await test('The gallery starts with six photos and discloses the rest without sc
   for (const [, original, candidates] of links) {
     const sources = candidates.split(',').map(candidate => candidate.trim().split(/\s+/)[0]);
     assert.ok(!sources.includes(original), 'Opening the viewer should request the full photograph');
+  }
+  // A new photograph is usually a copy of an older entry. Every part has to belong to the same picture.
+  for (const [, figure] of section.matchAll(/<figure class="photo">([\s\S]*?)<\/figure>/g)) {
+    const name = figure.match(/href="assets\/photos\/([^"]+)\.jpg"/)[1], title = figure.match(/<figcaption>\s*<span>([^<]+)/)[1];
+    for (const part of [`aria-label="Enlarge ${title}"`, `src="assets/photos/${name}-small.jpg"`, `srcset="assets/photos/${name}-400.jpg 400w, assets/photos/${name}-small.jpg `]) {
+      assert.ok(figure.includes(part), `${name}: expected ${part}`);
+    }
+    assert.match(figure, /\balt="[^"]{20,}"/, `${name} needs a description`);
   }
   // Decorative text inside an image link can obscure its accessible name.
   const credits = section.match(/<span class="watermark" aria-hidden="true"><\/span>/g);
@@ -108,7 +117,7 @@ await test('Production site is complete, subpath-safe, and contains no private s
   assert.equal(font.subarray(0, 4).toString(), 'wOF2');
   const expectedLinks = {
     work: ['work', 'research', 'projects', 'blog', 'tags', 'ISMRM-2024-uncertainty'],
-    demo: ['demo', 'demos'], photos: ['photos', 'photography', 'gallery'], about: ['about'],
+    demo: ['demo', 'demos'], photos: ['photos', 'photography', 'gallery'], about: ['about', 'web'],
   };
   const navigation = html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1];
   assert.deepEqual([...navigation.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ['#work', '#demo', '#photos']);
@@ -136,7 +145,7 @@ await test('Production site is complete, subpath-safe, and contains no private s
   for (const doc of documents) {
     const policy = doc.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)[1];
     assert.ok(doc.indexOf(policy) < doc.indexOf('<script'));
-    for (const rule of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "base-uri 'none'", "form-action 'none'"]) {
+    for (const rule of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'", "font-src 'self'", "base-uri 'none'", "form-action 'none'"]) {
       assert.ok(policy.split('; ').includes(rule));
     }
     assert.doesNotMatch(policy, /unsafe-|\*/);
@@ -193,3 +202,52 @@ await test('Only referenced photos and approved regular files can be served or p
   assert.equal((await fetch(origin + approved)).status, 404);
   await assert.rejects(build(output, source), /Refusing a linked or external site file/);
 });
+
+await test('Nothing broken, hidden from search or private is published', async t => {
+  const temporary = await mkdtemp(join(tmpdir(), 'matt-page-release-'));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const output = await build(join(temporary, 'dist'));
+  const text = name => readFile(join(output, name), 'utf8');
+  const [html, css, robots] = await Promise.all(['index.html', 'styles.css', 'robots.txt'].map(text));
+
+  assert.match(html, /<script src="theme\.js[^"]*"><\/script>/, 'The saved theme has to apply before the first paint');
+  for (const script of ['theme.js', 'app.js', 'motion.js']) {
+    assert.match(html, new RegExp(`<script src="${script}[^"]*"${script === 'theme.js' ? '' : ' defer'}>`), `${script} is not loaded as before`);
+    assert.ok((await text(script)).trim(), `${script} is empty`);
+    new Script(await text(script), { filename: script }); // Throws on a syntax error.
+  }
+  const versions = [...html.matchAll(/(?:src|href)="(?:theme|styles|app|motion)\.(?:js|css)\?v=([^"]+)"/g)].map(match => match[1]);
+  assert.equal(versions.length, 4);
+  assert.equal(new Set(versions).size, 1, 'Raise the version of all four files together');
+  assert.equal(css.split('{').length, css.split('}').length, 'Unbalanced braces in styles.css');
+  assert.equal(css.split('/*').length, css.split('*/').length, 'A comment is left open in styles.css');
+  for (const [, file] of css.matchAll(/url\(['"]?([^'")]+)/g)) await access(join(output, file));
+
+  const card = await readFile(join(output, 'assets/design/social-card.png'));
+  for (const [side, at] of [['width', 16], ['height', 20]]) {
+    assert.ok(html.includes(`property="og:image:${side}" content="${card.readUInt32BE(at)}"`), 'The preview card has another size');
+  }
+  assert.doesNotMatch(html, /<meta name="robots"/, 'The homepage belongs in search results');
+  assert.doesNotMatch(robots, /^disallow:\s*\S/im);
+  for (const file of await readdir(output, { recursive: true })) {
+    if (/\.(html|js|css|txt|svg)$/.test(file)) {
+      assert.doesNotMatch(await text(file), /(?:docs|drive)\.google\.com|\btel:|(?:\+\d{1,3}[ (.-]*\d{2,4}[ ).-]*|\(\d{3}\) ?|\b\d{3}[ .-])\d{3}[ .-]*\d{4}\b/, `Private contact details in ${file}`);
+    }
+    if (file.endsWith('.jpg')) jpegSize(await readFile(join(output, file)), file);
+  }
+  for (const [, file, width, height] of html.matchAll(/<a [^>]*href="([^"]+\.jpg)"[^>]*>\s*<img[^>]*\bwidth="(\d+)" height="(\d+)"/g)) {
+    assert.deepEqual(jpegSize(await readFile(join(output, file)), file), [Number(width), Number(height)], file);
+  }
+});
+
+// Walk the JPEG segments. Exif, XMP and IPTC can hold a location or a camera's serial number.
+function jpegSize(data, name) {
+  assert.equal(data.subarray(0, 2).toString('hex'), 'ffd8', `${name} is not a JPEG`);
+  assert.equal(data.subarray(-2).toString('hex'), 'ffd9', `${name} is cut off`);
+  for (let at = 2; at + 9 < data.length; at += 2 + data.readUInt16BE(at + 2)) {
+    const marker = data[at + 1];
+    assert.ok(marker !== 0xe1 && marker !== 0xed, `${name} still carries camera metadata`);
+    if (marker >= 0xc0 && marker <= 0xc2) return [data.readUInt16BE(at + 7), data.readUInt16BE(at + 5)];
+  }
+  assert.fail(`${name} is incomplete`);
+}

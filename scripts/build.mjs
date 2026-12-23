@@ -8,6 +8,7 @@ export const redirects = new Map([
   ['work', 'work'], ['demo', 'demo'], ['photos', 'photos'], ['about', 'about'],
   ['research', 'work'], ['projects', 'work'], ['blog', 'work'], ['tags', 'work'],
   ['ISMRM-2024-uncertainty', 'work'], ['demos', 'demo'], ['gallery', 'photos'], ['photography', 'photos'],
+  ['web', 'about'], // The site's address from February to October 2026.
 ]);
 
 export function redirectDocument(route, inDirectory) {
@@ -38,8 +39,8 @@ export function redirectDocument(route, inDirectory) {
 
 export function publicFiles(index) {
   const files = new Set([
-    'index.html', '404.html', 'styles.css', 'theme.js', 'app.js', 'motion.js', 'robots.txt', 'sitemap.xml', '.nojekyll',
-    'assets/design/favicon.svg', 'assets/design/social-card.png', 'assets/design/social-card.svg',
+    'index.html', '404.html', 'styles.css', 'theme.js', 'app.js', 'motion.js', 'robots.txt', 'sitemap.xml', '.nojekyll', 'favicon.ico',
+    'assets/design/favicon.svg', 'assets/design/apple-touch-icon.png', 'assets/design/social-card.png', 'assets/design/social-card.svg',
     'assets/design/manrope-latin.woff2', 'assets/design/Manrope-OFL.txt',
     // Published photo links from the original gallery are still in use.
     'assets/photos/chongqing.jpg', 'assets/photos/chongqing-small.jpg',
