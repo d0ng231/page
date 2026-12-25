@@ -23,7 +23,6 @@ Open `http://127.0.0.1:4173/`. The preview also accepts the older `/page/` prefi
 - `motion.js` follows the pointer across navigation, contact, and research links. In the top navigation a horizontal drag selects the link under the release point. Escape or releasing outside the row cancels it. Native links also work by keyboard. Visitors who request less motion, less transparency, or higher contrast get standard controls.
 - `assets/photos/`: responsive web copies of photographs selected by Matt from Apple Photos and his edited files. Full compositions, borders, and collages are retained. Large images use up to 2400 pixels on the long edge, without upscaling; the gallery offers 400-pixel and up-to-720-pixel thumbnails. The portrait also has a 1080-pixel option for high-density screens. Web exports omit EXIF and location metadata; library originals are unchanged. The previous four image URLs remain available for existing links.
 - `assets/design/`: Manrope font and OFL license, favicon, home-screen icon, and social card. `social-card.svg` is the source of `social-card.png`. After a change, open it in a 1200 × 630 window and save the picture. `favicon.ico` in the root holds the same favicon for browsers and services that don't read SVG.
-- `archive/indigo/`: preserved original Jekyll source, excluded from publication.
 
 The Demo section links to MELD. GFT appears in Selected work.
 
@@ -33,7 +32,7 @@ The gallery starts with six photos. As the last visible card approaches the view
 
 A small, thin frame holds the forest portrait of Matt seen from behind, beside the introduction on larger screens and above the name on phones. Its full composition and original colors carry through to its standalone enlarged view. Both views are unwatermarked. The responsive web copies omit private metadata.
 
-The latest CV's phone number and private Google Doc URL are not included in the public site. Update project links and paper statuses as needed. The archived theme retains historical sources and links but is not served.
+The latest CV's phone number and private Google Doc URL are not included in the public site. Update project links and paper statuses as needed. The original Jekyll site is in the Git history, up to commit `67ee141`.
 
 ## Accessibility
 

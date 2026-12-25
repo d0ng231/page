@@ -110,7 +110,7 @@ await test('Production site is complete, subpath-safe, and contains no private s
     assert.match(link, /href="https:\/\//);
     assert.match(link, /rel="noopener noreferrer"/);
   }
-  for (const privatePath of ['.git', '.qa', 'archive', 'scripts', 'tests', 'package.json', 'assets/images']) {
+  for (const privatePath of ['.git', '.qa', 'scripts', 'tests', 'package.json']) {
     await assert.rejects(access(join(output, privatePath)));
   }
   const font = await readFile(join(output, 'assets/design/manrope-latin.woff2'));
@@ -161,7 +161,7 @@ await test('Production site is complete, subpath-safe, and contains no private s
     const response = await fetch(base + path);
     assert.equal(response.status, 200, `Expected public resource ${path}`);
   }
-  for (const path of ['/.git/config', '/archive/indigo/_config.yml', '/scripts/serve.mjs', '/not-a-page', '/page/assets/design/../../package.json', '/page/__proto__', '/page/constructor/', '/toString.html', '/page/assets/photos/%2e%2e%2f%2e%2e%2fpackage.json']) {
+  for (const path of ['/.git/config', '/scripts/serve.mjs', '/not-a-page', '/page/assets/design/../../package.json', '/page/__proto__', '/page/constructor/', '/toString.html', '/page/assets/photos/%2e%2e%2f%2e%2e%2fpackage.json']) {
     const response = await fetch(base + path);
     assert.equal(response.status, 404, `Should not expose ${path}`);
     assert.match(await response.text(), /Page not found/);
